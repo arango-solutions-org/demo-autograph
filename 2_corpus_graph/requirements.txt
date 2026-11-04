@@ -1,0 +1,6 @@
+# Arango AI Suite Python SDK (on GitHub, not on PyPI yet)
+arango-ai-sdk @ git+https://github.com/arangoml/arango-ai-sdk
+# The official ArangoDB driver: database admin and AQL queries
+python-arango>=8.3.4
+# Reads credentials from a .env file
+python-dotenv>=1.0

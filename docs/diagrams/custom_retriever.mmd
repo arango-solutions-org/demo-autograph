@@ -1,0 +1,24 @@
+flowchart LR
+    Q(["question<br/>'Rank the companies by revenue'"]) --> R
+    subgraph R["retriever pod · query_type CUSTOM · custom_tools [financial_facts_v1]"]
+        direction LR
+        T["read the recipe<br/>from <b>Tools</b>"] --> S["① search FinancialFacts<br/>lexical (BM25) on text<br/>+ semantic on text_embedding<br/>→ top_k facts"]
+        S --> A["② run the recipe's AQL<br/>@nodes = those facts<br/>rank per metric,<br/>walk ReportedIn → 10-K"]
+        A --> L["③ chat model writes<br/>the answer from<br/>the AQL rows"]
+    end
+    L --> ANS(["answer:<br/>1. Amazon $716,924M<br/>2. Apple $416,161M …"])
+
+    subgraph DB["ArangoDB · sec_filings_py"]
+        TOOLS[("Tools")]
+        FF[("FinancialFacts")] -- ReportedIn --> DOCS[("SEC10K_py_Documents<br/>(knowledge graph)")]
+    end
+    T -.-> TOOLS
+    S -.-> FF
+    A -.-> DOCS
+
+    classDef q fill:#002E3B,stroke:#002E3B,color:#BEFE99
+    classDef step fill:#e6f3f5,stroke:#00576e,color:#002E3B
+    classDef store fill:#f1f5f9,stroke:#62748e,color:#1d293d
+    class Q,ANS q
+    class T,S,A,L step
+    class TOOLS,FF,DOCS store

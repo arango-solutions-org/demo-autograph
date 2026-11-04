@@ -1,0 +1,20 @@
+flowchart TB
+    Q(["Question"]) --> L & G & U
+    subgraph L["LOCAL · a specific fact"]
+        direction TB
+        L1["find Entities named<br/>in the question"] --> L2["walk RELATED_TO<br/>to neighbours"] --> L3["pull their Chunks<br/>via MENTIONED_IN"]
+    end
+    subgraph G["GLOBAL · the big picture"]
+        direction TB
+        G1["read Community<br/>summaries"] --> G2["keep the summaries<br/>relevant to the question"] --> G3["combine them into<br/>one picture"]
+    end
+    subgraph U["UNIFIED · default, works everywhere"]
+        direction TB
+        U1["vector search over<br/>Chunks"] --> U2["add graph context<br/>around hits"] --> U3["works on VectorRAG<br/>partitions too"]
+    end
+    L & G & U --> A(["LLM writes the answer<br/>from retrieved context"])
+
+    classDef q fill:#002E3B,stroke:#002E3B,color:#BEFE99
+    classDef step fill:#f8fafc,stroke:#00576e,color:#1d293d
+    class Q,A q
+    class L1,L2,L3,G1,G2,G3,U1,U2,U3 step

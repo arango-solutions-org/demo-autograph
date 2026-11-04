@@ -1,0 +1,30 @@
+flowchart TB
+    subgraph CORPUS["CORPUS GRAPH · SEC10K_py_CorpusGraph · 'which filings belong together?'"]
+        direction LR
+        M["<b>modules</b><br/>one per category<br/><i>SEC10K_py_annual_reports</i>"]
+        DM["<b>domains</b><br/>clusters of similar documents"]
+        SRC["<b>sources</b><br/>one per uploaded file<br/><i>NVDA_FY2026_10-K.md</i>"]
+        RAG["<b>rags</b><br/>strategy per cluster<br/><i>FullGraphRAG · entity types</i>"]
+        M -- "HAS_CLUSTER" --> DM
+        SRC -- "IN_DOMAIN" --> DM
+        SRC -- "SIMILAR_TO" --> SRC
+        DM -- "INGESTED_AS" --> RAG
+    end
+    subgraph KNOW["KNOWLEDGE GRAPH · SEC10K_py_kg · 'who does what, with whom?'"]
+        direction LR
+        DOC["<b>Documents</b><br/>full 10-K text"]
+        CH["<b>Chunks</b><br/>~1,200-token passages + embedding"]
+        EN["<b>Entities</b><br/><i>NVIDIA · AMD · DATA CENTER</i>"]
+        CO["<b>Communities</b><br/>entity groups + LLM summary"]
+        CH -- "PART_OF" --> DOC
+        EN -- "MENTIONED_IN" --> CH
+        EN -- "RELATED_TO" --> EN
+        EN -- "IN_COMMUNITY" --> CO
+        CO -- "SUB_COMMUNITY_OF" --> CO
+    end
+    RAG == "one import job per partition<br/>every KG row carries partition_id = rags.rag_partition_id" ==> KNOW
+
+    classDef corpus fill:#e6f3f5,stroke:#00576e,color:#002E3B
+    classDef know fill:#eefbd5,stroke:#3d7a1f,color:#002E3B
+    class M,DM,SRC,RAG corpus
+    class DOC,CH,EN,CO know

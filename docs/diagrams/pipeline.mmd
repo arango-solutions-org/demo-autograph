@@ -1,0 +1,20 @@
+flowchart LR
+    S0["0 · optional_docker<br/>local platform<br/>via kind"] -.-> S1
+    S1["1 · example_data<br/>download 7 × 10-K<br/>→ Markdown"] --> S2
+    S2["2 · corpus_graph<br/>upload · embed · cluster<br/>review &amp; fix ontology"] --> S3
+    S3["3 · knowledge_graph<br/>LLM extracts entities,<br/>relations, communities"] --> S4
+    S4["4 · base_retriever<br/>LOCAL · GLOBAL · UNIFIED<br/>questions → answers"] --> S5
+    S5["5 · custom_retriever<br/>structured facts +<br/>your own AQL"] --> S6
+    S6["6 · teardown<br/>remove services,<br/>data, secrets"]
+
+    S2 -. writes .-> CG[("corpus graph<br/>SEC10K_py_CorpusGraph")]
+    S3 -. writes .-> KG[("knowledge graph<br/>SEC10K_py_kg")]
+
+    classDef opt fill:#f1f5f9,stroke:#62748e,color:#1d293d,stroke-dasharray: 4 3
+    classDef build fill:#e6f3f5,stroke:#00576e,color:#002E3B
+    classDef ask fill:#eefbd5,stroke:#3d7a1f,color:#002E3B
+    classDef store fill:#002E3B,stroke:#002E3B,color:#BEFE99
+    class S0,S6 opt
+    class S1,S2,S3 build
+    class S4,S5 ask
+    class CG,KG store

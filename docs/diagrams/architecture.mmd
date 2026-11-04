@@ -1,0 +1,35 @@
+flowchart LR
+    subgraph YOU["Your machine"]
+        PY["step scripts<br/>(python main.py)"]
+    end
+    subgraph K8S["Arango Contextual Data Platform · a Kubernetes cluster"]
+        GW["gateway<br/>https://…:8529<br/>one URL for everything"]
+        subgraph CTRL["always running"]
+            ACP["control plane (ACP)<br/>projects · secret profiles<br/>starts &amp; stops services"]
+            FM["File Manager<br/>uploaded files, per scope"]
+            DB[("ArangoDB<br/>database sec_filings_py<br/>corpus graph · knowledge graph<br/>FinancialFacts · Tools · query log")]
+        end
+        subgraph SVC["started per project, by the demo"]
+            AG["AutoGraph pod<br/>steps 2–3: corpus build,<br/>strategizer, orchestration"]
+            IMP["importer pods<br/>step 3 only: one per partition,<br/>LLM extraction"]
+            RET["retriever pod (AutoRAG)<br/>steps 4–5: question → search<br/>+ traversal → answer"]
+        end
+    end
+    OAI["OpenAI<br/>chat + embedding models"]
+
+    PY --> GW
+    GW --> ACP & FM & DB & AG & RET
+    AG --> IMP
+    AG -- reads files --> FM
+    AG & IMP -- write graphs --> DB
+    RET -- reads graphs, Tools --> DB
+    AG & IMP & RET -- Call --> OAI
+
+    classDef you fill:#f1f5f9,stroke:#62748e,color:#1d293d
+    classDef core fill:#002E3B,stroke:#002E3B,color:#BEFE99
+    classDef svc fill:#e6f3f5,stroke:#00576e,color:#002E3B
+    classDef ext fill:#fff7ed,stroke:#ca3500,color:#7c2d12
+    class PY you
+    class GW,ACP,FM,DB core
+    class AG,IMP,RET svc
+    class OAI ext

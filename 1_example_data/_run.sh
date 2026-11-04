@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Step 1: download the fiscal-2025 10-Ks of the Magnificent 7 and inspect them.
+#
+# Usage (from this folder):
+#   source _run.sh
+#
+# The download itself is ../data/_run.sh (the 10-K downloader). This script runs
+# it for fiscal year 2025, then runs main.py to show what was produced.
+
+# Error out if executed instead of sourced (bash or zsh)
+if { [ -n "$BASH_VERSION" ] && [ "${BASH_SOURCE[0]}" = "$0" ]; } || \
+   { [ -n "$ZSH_VERSION" ] && [[ "$ZSH_EVAL_CONTEXT" != *:file* ]]; }; then
+  echo "❌ Run with:  source _run.sh" >&2
+  exit 1
+fi
+if [ ! -f main.py ] || [ ! -f ../data/_run.sh ]; then
+  echo "❌ cd into this step's folder first:  cd demos/autograph/1_example_data" >&2
+  return 1
+fi
+
+# 1. Download and convert, in a subshell: the downloader uses its own venv (../data/venv).
+( cd ../data && source _run.sh years=2025 ) || return 1
+
+# 2. Inspect the result, with the venv shared by every step: demos/autograph/venv
+[ -d ../venv ] || python3 -m venv ../venv || return 1
+source ../venv/bin/activate || return 1
+python main.py "$@"
