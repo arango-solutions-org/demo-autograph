@@ -26,7 +26,7 @@ source ../venv/bin/activate || return 1
 # 1. Settings: create ../.env (or fill in what it's missing), asking you or letting you edit it.
 python env_setup.py || return 1
 
-# 2. Download and convert, in a subshell: the downloader uses its own venv (../data/venv).
+# 2. Download and convert, in a subshell (it installs ../requirements.txt into the shared venv).
 ( cd ../data && source _run.sh years=2025 ) || return 1
 
 # 3. Inspect the result.

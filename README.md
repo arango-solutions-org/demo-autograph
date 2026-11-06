@@ -78,10 +78,10 @@ source _run.sh
 Three conventions hold for every step:
 
 - **`source`, not `bash`.** It leaves you in the activated Python environment, so you can carry on with `python main.py ...` afterwards.
-- **One shared environment.** The first `_run.sh` creates `autograph/venv`. Each step installs its own `requirements.txt` into it the first time it runs.
+- **One shared environment.** The first `_run.sh` creates `autograph/venv` and installs the demo's single `requirements.txt` (at the top of the demo folder) into it. Later steps reinstall only if that file has changed.
 - **Re-running is safe.** Every step first checks what already exists on the platform and does only the missing work. Run a step twice and the second run just reports that it's done.
 
-Each step's `main.py` stands alone and reads top to bottom. That's why the few lines that load `.env` and connect appear at the top of each one.
+Each step's `main.py` reads top to bottom. The settings every step shares (database and project names, the models) and the helpers they all use (loading `.env`, connecting, progress output) live once in [`demo_shared_tools.py`](demo_shared_tools.py), at the top of the demo folder.
 
 ---
 
@@ -831,7 +831,7 @@ The SDK can't yet delete projects, files or secret profiles, so those use the pl
 
 ## What it costs
 
-LLM calls are paid to OpenAI with your key. **Step 3 is by far the largest**: the LLM reads every chunk (about 630,000 tokens of 10-K text) and then writes a report for every community. Steps 2, 4 and 5 make a handful of calls each. The demo uses `gpt-5.4-mini` and `text-embedding-3-small` to keep it cheap. Change `CHAT_MODEL` and `EMBEDDING_MODEL` at the top of each step's `main.py`. **The embedding model must be the same in every step.**
+LLM calls are paid to OpenAI with your key. **Step 3 is by far the largest**: the LLM reads every chunk (about 630,000 tokens of 10-K text) and then writes a report for every community. Steps 2, 4 and 5 make a handful of calls each. The demo uses `gpt-5.4-mini` and `text-embedding-3-small` to keep it cheap. Change `CHAT_MODEL` and `EMBEDDING_MODEL` in `demo_shared_tools.py`; every step reads them from there. **The embedding model must be the same in every step**, which keeping it in one place guarantees.
 
 The services also use cluster resources until you remove them in [step 6](#step-6--tear-it-all-down).
 
@@ -841,12 +841,14 @@ The services also use cluster resources until you remove them in [step 6](#step-
 autograph/
 ├── README.md               this guide
 ├── .gitignore
+├── requirements.txt        the Python packages for every step (installed into venv/)
+├── demo_shared_tools.py    settings and helpers shared by every step's main.py
 ├── venv/                   the Python environment shared by every step (created by the first _run.sh)
 ├── docs/                   images and diagrams for this guide (Mermaid sources in docs/diagrams/)
 ├── data/                   the 10-K downloader (step 1 runs it) and its output, 10k_markdown/
-├── 0_optional_docker/      main.py · _run.sh · requirements.txt · README.md
+├── 0_optional_docker/      main.py · _run.sh · README.md
 ├── 1_example_data/         main.py · env_setup.py · _run.sh · README.md
-├── 2_corpus_graph/         main.py · _run.sh · requirements.txt · README.md
+├── 2_corpus_graph/         main.py · _run.sh · README.md
 ├── 3_knowledge_graph/      ...
 ├── 4_base_retriever/
 ├── 5_custom_retriever/

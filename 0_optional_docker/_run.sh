@@ -17,7 +17,7 @@ if { [ -n "$BASH_VERSION" ] && [ "${BASH_SOURCE[0]}" = "$0" ]; } || \
   echo "❌ Run with:  source _run.sh" >&2
   exit 1
 fi
-if [ ! -f main.py ] || [ ! -f requirements.txt ]; then
+if [ ! -f main.py ] || [ ! -f ../requirements.txt ]; then
   echo "❌ cd into this step's folder first:  cd demos/autograph/0_optional_docker" >&2
   return 1
 fi
@@ -25,11 +25,12 @@ fi
 # One virtual environment shared by every step: demos/autograph/venv
 [ -d ../venv ] || python3 -m venv ../venv || return 1
 source ../venv/bin/activate || return 1
-marker="../venv/.installed-$(basename "$PWD")"
-if [ "$(cat "$marker" 2>/dev/null)" != "$(cksum < requirements.txt)" ]; then
+# Install the demo's requirements (../requirements.txt), but only when that file has changed.
+marker="../venv/.installed-requirements"
+if [ "$(cat "$marker" 2>/dev/null)" != "$(cksum < ../requirements.txt)" ]; then
   echo "installing requirements..." >&2
-  pip install -q --upgrade pip >&2 && pip install -q -r requirements.txt >&2 || return 1
-  cksum < requirements.txt > "$marker"
+  pip install -q --upgrade pip >&2 && pip install -q -r ../requirements.txt >&2 || return 1
+  cksum < ../requirements.txt > "$marker"
 fi
 
 # Start the port-forward that makes the database reachable on https://127.0.0.1:8529,

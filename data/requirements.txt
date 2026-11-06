@@ -1,4 +1,0 @@
-sec-edgar-downloader
-beautifulsoup4
-markdownify
-python-dotenv

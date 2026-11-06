@@ -25,137 +25,222 @@ import subprocess
 import sys
 from pathlib import Path
 
-from arango import ArangoClient
-from arango_ai_sdk import ArangoAIClient
 from arango_ai_sdk.exceptions import ProjectNotFoundError
-from dotenv import load_dotenv
 
-# --- Settings (the same names are used in every step) ------------------------
-DB_NAME = "sec_filings_py"
-PROJECT_NAME = "SEC10K_py"
-CATEGORY = "annual_reports"
-SECRET_PROFILE_NAME = f"{PROJECT_NAME}-openai"
-LOCAL_CLUSTER = "arango-platform"  # the kind cluster step 0's installer creates
+# The settings and helpers shared by every step are in demo_shared_tools.py,
+# in the folder above this one.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from demo_shared_tools import (
+    CATEGORY,
+    DB_NAME,
+    PROJECT_NAME,
+    SECRET_PROFILE_NAME,
+    check_settings,
+    connect_ai,
+    connect_db,
+    find_secret_profile,
+    load_env,
+    tls_verify,
+)
+
+
+# =============================================================================
+# Settings for this step
+# =============================================================================
+#
+# DB_NAME, PROJECT_NAME, the models etc. are shared by every step:
+# see demo_shared_tools.py.
+
+# The kind cluster step 0's installer creates.
+LOCAL_CLUSTER = "arango-platform"
+
+# The port-forward step 0 starts (we stop it before deleting the cluster).
 PORT_FORWARD = "kubectl port-forward -n arango service/deployment-ea 8529:8529"
 
 
-# --- Connect -------------------------------------------------------------------
-def load_settings():
-    """Read credentials from the nearest .env file (this folder or any folder above)."""
-    here = Path(__file__).resolve().parent
-    for folder in (here, *here.parents):
-        if (folder / ".env").is_file():
-            load_dotenv(folder / ".env")
-            break
-    return os.environ.get("ARANGO_VERIFY_TLS", "true").lower() != "false"
-
-
-def check_settings():
-    missing = [k for k in ("ARANGO_URL", "ARANGO_USERNAME", "ARANGO_PASSWORD") if not os.environ.get(k)]
-    if missing:
-        sys.exit(f"Missing settings: {', '.join(missing)}. Put them in a .env file (see the main README).")
-
-
-def find_secret_profile(ai, name):
-    """Look a secret profile up by name (REST: the SDK can't list profiles yet)."""
-    offset = 0
-    while True:
-        page = ai.communication.send_request("get", "/_platform/acp/v1/secrets", params={"offset": str(offset)})
-        for profile in page.get("profiles", []):
-            if profile.get("name") == name:
-                return profile
-        if not page.get("hasMore") or not page.get("profiles"):
-            return None
-        offset += len(page["profiles"])
-
+# =============================================================================
+# The local platform from step 0 (a kind cluster)
+# =============================================================================
 
 def local_platform_exists():
-    """True if step 0's kind cluster is on this machine and .env points at it (or at nothing)."""
+    """
+    True if step 0's kind cluster is on this machine, and .env points at it
+    (or at nothing).
+    """
     url = os.environ.get("ARANGO_URL", "")
-    if not shutil.which("kind") or (url and not any(h in url for h in ("127.0.0.1", "localhost"))):
+
+    # Is the `kind` tool installed at all?
+    kind_installed = shutil.which("kind")
+
+    # Does .env point at some other (remote) deployment?
+    points_elsewhere = url and not any(h in url for h in ("127.0.0.1", "localhost"))
+
+    if not kind_installed or points_elsewhere:
         return False
-    clusters = subprocess.run(["kind", "get", "clusters"], capture_output=True, text=True).stdout.split()
+
+    # Ask kind which clusters exist, and look for ours.
+    clusters = subprocess.run(
+        ["kind", "get", "clusters"],
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+
     return LOCAL_CLUSTER in clusters
 
 
 def delete_local_platform():
-    """Delete step 0's whole local platform: everything the demo made goes with it."""
+    """
+    Delete step 0's whole local platform: everything the demo made goes with it.
+    """
+    # Stop the port-forward first, so it doesn't hang on to a dead cluster.
     subprocess.run(["pkill", "-f", PORT_FORWARD], capture_output=True)
     print("- stopped the port-forward")
+
+    # Deleting the cluster removes the database, services, files and secrets in one go.
     print(f"- deleting the kind cluster `{LOCAL_CLUSTER}` (about a minute) ...")
-    subprocess.run(["kind", "delete", "cluster", "--name", LOCAL_CLUSTER], check=True)
+    subprocess.run(
+        ["kind", "delete", "cluster", "--name", LOCAL_CLUSTER],
+        check=True,
+    )
+
     print("Clean: the local platform is gone. To install it again, go back to step 0.")
 
 
+# =============================================================================
+# Main
+# =============================================================================
+
 def main():
-    verify = load_settings()
+    # --- Load settings ---------------------------------------------------------
+    # Not checked yet: deleting the local platform doesn't need them.
+    load_env()
+
+    # --- Local platform? Offer to delete all of it -----------------------------
     if local_platform_exists():
         print(f"This machine runs the local platform from step 0 (kind cluster `{LOCAL_CLUSTER}`).")
-        answer = "y" if "--yes" in sys.argv else input(
-            "Delete the whole local platform? Everything the demo created goes with it. [y/N] ").strip().lower()
+
+        # `--yes` answers for us; otherwise ask.
+        if "--yes" in sys.argv:
+            answer = "y"
+        else:
+            answer = input(
+                "Delete the whole local platform? Everything the demo created goes with it. [y/N] "
+            ).strip().lower()
+
         if answer in ("y", "yes"):
             delete_local_platform()
             return
+
         print("Keeping the platform. Removing only what the demo created:\n")
+
+    # --- Connect ---------------------------------------------------------------
     check_settings()
-    if not verify:
-        import urllib3
-        urllib3.disable_warnings()
-    url, user, password = os.environ["ARANGO_URL"], os.environ["ARANGO_USERNAME"], os.environ["ARANGO_PASSWORD"]
-    sys_db = ArangoClient(hosts=url, verify_override=verify).db("_system", username=user, password=password)
+    verify = tls_verify()
+
+    # Shown in the summary below.
+    url = os.environ["ARANGO_URL"]
+
+    # Only the `_system` database can drop other databases.
+    sys_db = connect_db(verify, "_system")
+
     # Secret profiles belong to the whole platform, not to a database: use a client on _system.
-    system_ai = ArangoAIClient(base_url=url, username=user, password=password, verify=verify)
-    profile = find_secret_profile(system_ai, SECRET_PROFILE_NAME)
+    system_ai = connect_ai(verify, db_name=None)
+
+    # --- Show what exists, and confirm -----------------------------------------
+    profile = find_secret_profile(system_ai)
     has_db = sys_db.has_database(DB_NAME)
 
     print(f"On {url}:")
     print(f"  database `{DB_NAME}`: {'exists' if has_db else 'not found'}")
     print(f"  secret profile `{SECRET_PROFILE_NAME}`: {'exists' if profile else 'not found'}")
+
     if not has_db and not profile:
         print("Nothing to remove.")
         return
+
     if "--yes" not in sys.argv:
-        if input("Delete them, with the project and its services? [y/N] ").strip().lower() not in ("y", "yes"):
+        answer = input("Delete them, with the project and its services? [y/N] ").strip().lower()
+
+        if answer not in ("y", "yes"):
             sys.exit("Nothing deleted.")
 
+    # --- Delete, in the reverse order of creation ------------------------------
     if has_db:
-        ai = ArangoAIClient(base_url=url, username=user, password=password, db_name=DB_NAME, verify=verify)
+        # A client bound to our database, for the project and its files.
+        ai = connect_ai(verify)
+
         try:
             project = ai.project.get(project_name=PROJECT_NAME)
         except ProjectNotFoundError:
             project = None
+
         if project:
             # 1. Services first: they hold pods and keep working on the data.
             for retriever in project.autorag.list():
                 retriever.undeploy()
                 print(f"- undeployed retriever `{retriever.service_id}`")
+
             if project.autograph.is_deployed:
                 project.autograph.undeploy()
                 print("- undeployed AutoGraph")
-            # 2. The project record lives in the control plane (ACP). No SDK call yet: REST.
-            ai.communication.send_request("delete", f"/_platform/acp/v1/project/{DB_NAME}/{PROJECT_NAME}")
+
+            # 2. The project record lives in the control plane (ACP).
+            #    No SDK call yet: REST.
+            ai.communication.send_request(
+                "delete",
+                f"/_platform/acp/v1/project/{DB_NAME}/{PROJECT_NAME}",
+            )
             print(f"- deleted project `{PROJECT_NAME}`")
-        # 3. Uploaded files live in the File Manager, NOT in the database: dropping the
-        #    database would leave them behind, and a new project with the same name and
-        #    category would pick them up again. AutoGraph locks every file that is part of
-        #    a built corpus, so unlock the scope first, then delete it. (No SDK calls yet: REST.)
+
+        # 3. Uploaded files live in the File Manager, NOT in the database:
+        #    dropping the database would leave them behind, and a new project
+        #    with the same name and category would pick them up again.
+        #
+        #    AutoGraph locks every file that is part of a built corpus, so
+        #    unlock the scope first, then delete it. (No SDK calls yet: REST.)
         files_api = f"/_platform/filemanager/_db/{DB_NAME}/rag-input"
         scope = {"scope": [PROJECT_NAME, CATEGORY]}
-        ai.communication.send_request("post", f"{files_api}/safe-to-delete-scope", data={**scope, "safe_to_delete": True})
-        result = ai.communication.send_request("post", f"{files_api}/delete-scope", data=scope)
+
+        # Unlock ...
+        ai.communication.send_request(
+            "post",
+            f"{files_api}/safe-to-delete-scope",
+            data={**scope, "safe_to_delete": True},
+        )
+
+        # ... then delete.
+        result = ai.communication.send_request(
+            "post",
+            f"{files_api}/delete-scope",
+            data=scope,
+        )
         print(f"- deleted {result.get('deleted_count', 0)} uploaded files in [{PROJECT_NAME}, {CATEGORY}]")
+
+        # Some files may still be locked (or fail): a second run picks them up.
         if result.get("locked_count") or result.get("failed"):
-            print(f"  ! {result.get('locked_count', 0)} still locked, {len(result.get('failed', []))} failed: "
-                  "run this step again")
+            print(
+                f"  ! {result.get('locked_count', 0)} still locked, "
+                f"{len(result.get('failed', []))} failed: "
+                "run this step again"
+            )
+
         ai.close()
+
         # 4. Dropping the database removes every collection and graph in it.
         sys_db.delete_database(DB_NAME)
         print(f"- dropped database `{DB_NAME}`")
+
     # 5. The secret profile (the stored OpenAI key).
     if profile:
-        system_ai.communication.send_request("delete", f"/_platform/acp/v1/secrets/{profile['profileId']}")
+        system_ai.communication.send_request(
+            "delete",
+            f"/_platform/acp/v1/secrets/{profile['profileId']}",
+        )
         print(f"- deleted secret profile `{SECRET_PROFILE_NAME}`")
+
     system_ai.close()
+
     print("Clean. To build it all again, start over at step 2.")
 
 

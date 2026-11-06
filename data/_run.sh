@@ -10,13 +10,18 @@ exit 1
 fi
 
 
-# setup python 
+# The venv shared by every step: demos/autograph/venv
 python3 --version # should be at least 3.14
-python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-. venv/bin/activate || return 1
-pip3 install --upgrade pip
-pip3 install -r requirements.txt
+[ -d ../venv ] || python3 -m venv ../venv || return 1
+source ../venv/bin/activate || return 1  # On Windows: ..\venv\Scripts\activate
+
+# Install the demo's requirements (../requirements.txt), but only when that file has changed.
+marker="../venv/.installed-requirements"
+if [ "$(cat "$marker" 2>/dev/null)" != "$(cksum < ../requirements.txt)" ]; then
+  echo "installing requirements..." >&2
+  pip install -q --upgrade pip >&2 && pip install -q -r ../requirements.txt >&2 || return 1
+  cksum < ../requirements.txt > "$marker"
+fi
 
 
 # start the demo
