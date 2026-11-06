@@ -4,9 +4,11 @@
 # Usage (from this folder):
 #   source _run.sh            check this machine, install (after asking), then verify
 #   source _run.sh verify     only check that a platform is answering
+#   source _run.sh port-forward   restart the background port-forward to https://127.0.0.1:8529
 #
 # Skip this step if you already have a platform with the AI Suite (AutoGraph).
-# You need a free license key: https://arango.ai/ (Developer Edition, no credit card).
+# You need a license key for the FREE Developer Edition (no credit card):
+#   https://arango.ai/arango-developer-edition/
 # Tip: export ARANGO_LICENSE_KEY=... first, to keep the key out of your shell history.
 
 # Error out if executed instead of sourced (bash or zsh)
@@ -30,7 +32,74 @@ if [ "$(cat "$marker" 2>/dev/null)" != "$(cksum < requirements.txt)" ]; then
   cksum < requirements.txt > "$marker"
 fi
 
+# Start the port-forward that makes the database reachable on https://127.0.0.1:8529,
+# in the background (it keeps running after this script ends, until you close the
+# terminal session, restart, or tear down in step 6).
+start_port_forward() {
+  pkill -f "kubectl port-forward -n arango service/deployment-ea 8529:8529" 2>/dev/null
+  pf_pid=$( (nohup kubectl port-forward -n arango service/deployment-ea 8529:8529 \
+             >/dev/null 2>&1 & echo $!) )
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    nc -z 127.0.0.1 8529 2>/dev/null && return 0
+    sleep 1
+  done
+  echo "❌ The port-forward did not come up. Is the platform installed and running?" >&2
+  echo "   Start it by hand to see why:" >&2
+  echo "   kubectl port-forward -n arango service/deployment-ea 8529:8529" >&2
+  return 1
+}
+
+# Offer to start the port-forward (step 1 of the installer's "Next Steps"), or report the one running.
+# Returns 0 when it runs, 1 when it failed, 2 when you said no.
+offer_port_forward() {
+  pf_pid=$(pgrep -f "kubectl port-forward -n arango service/deployment-ea 8529:8529" | head -1)
+  if [ -n "$pf_pid" ] && nc -z 127.0.0.1 8529 2>/dev/null; then
+    echo ""
+    echo "✅ port-forward already running in the background (pid $pf_pid): https://127.0.0.1:8529"
+  else
+    printf "\nStart the port-forwarding now? [Y/n] "
+    read answer
+    if [ "$answer" = "n" ] || [ "$answer" = "N" ]; then
+      echo ""
+      echo "Not started. Start it later (in the background) with:  source _run.sh port-forward"
+      return 2
+    fi
+    start_port_forward || return 1
+    echo ""
+    echo "✅ port-forward running in the background (pid $pf_pid): https://127.0.0.1:8529"
+  fi
+  cat <<EOF
+   UI: https://127.0.0.1:8529/ui/   Username: root   Password: test
+   stop it:         kill $pf_pid
+   start it again:  source _run.sh port-forward
+   cleanup when done (deletes the whole local platform):  cd ../6_teardown && . ./_run.sh
+
+EOF
+}
+
+# source _run.sh verify          check that a platform answers
+# source _run.sh port-forward    restart the port-forward (after a reboot, or when it drops)
+if [ "$1" = "port-forward" ]; then
+  if start_port_forward; then
+    echo "✅ port-forward running in the background (pid $pf_pid): https://127.0.0.1:8529"
+    echo "   stop it:         kill $pf_pid"
+    echo "   start it again:  source _run.sh port-forward"
+  else
+    return 1
+  fi
+  return
+fi
 if [ "$1" = "verify" ]; then
+  python main.py verify
+  return
+fi
+
+# Already installed? Then there is nothing to install: connect to it and check it.
+if command -v kind >/dev/null && kind get clusters 2>/dev/null | grep -qx arango-platform; then
+  echo "The local platform is already installed (kind cluster arango-platform)."
+  echo "To reinstall it from scratch: cd ../6_teardown && . ./_run.sh  (answer y), then run this again."
+  python main.py save-env
+  offer_port_forward || return
   python main.py verify
   return
 fi
@@ -42,18 +111,41 @@ python main.py check || return 1
 printf "\nInstall the Arango Contextual Data Platform locally now? [y/N] "
 read answer
 if [ "$answer" = "y" ] || [ "$answer" = "Y" ]; then
+  # The installer needs a license key. The Developer Edition is free.
+  license_key="${ARANGO_LICENSE_KEY:-}"
+  if [ -z "$license_key" ]; then
+    echo ""
+    echo "The installer needs a license key. Get one for the FREE Developer Edition here"
+    echo "(name, work email, company; no credit card). It arrives by email:"
+    echo ""
+    echo "    https://arango.ai/arango-developer-edition/"
+    echo ""
+    printf "Paste your license key (input is hidden): "
+    stty -echo 2>/dev/null; read -r license_key; stty echo 2>/dev/null; echo ""
+    if [ -z "$license_key" ]; then
+      echo "❌ No license key. Get one at the link above, then run  source _run.sh  again." >&2
+      return 1
+    fi
+  fi
+
   installer="$(mktemp)"
   curl --proto '=https' --tlsv1.2 -fsSL -o "$installer" \
     https://releases.license.arango.ai/releases/plg/install.sh || return 1
-  # The script asks for your license key unless ARANGO_LICENSE_KEY is set. Log: ~/.arango-install.log
-  bash "$installer"
+  # The key goes to the installer only, not into your shell. Log: ~/.arango-install.log
+  ARANGO_LICENSE_KEY="$license_key" bash "$installer"
+  status=$?
   rm -f "$installer"
+  unset license_key
+  if [ $status -ne 0 ]; then
+    echo "❌ The installer stopped (see its message above). Fix that, then run  source _run.sh  again." >&2
+    return 1
+  fi
 
-  # 3. Make the database reachable on https://127.0.0.1:8529 (keep this running while you work).
-  kubectl port-forward -n arango service/deployment-ea 8529:8529 >/dev/null 2>&1 &
-  echo "port-forward running in the background (pid $!). Restart it if it drops:"
-  echo "  kubectl port-forward -n arango service/deployment-ea 8529:8529"
-  sleep 3
+  # Save the platform's settings (the installer's defaults) to ../.env, unless it has them already.
+  python main.py save-env
+
+  # 3. The installer's "Next Steps" ask for a port-forward: offer to start it in the background.
+  offer_port_forward || return
 fi
 
 # 4. Is it answering?

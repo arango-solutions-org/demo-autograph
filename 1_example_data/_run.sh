@@ -4,8 +4,9 @@
 # Usage (from this folder):
 #   source _run.sh
 #
-# The download itself is ../data/_run.sh (the 10-K downloader). This script runs
-# it for fiscal year 2025, then runs main.py to show what was produced.
+# It first makes sure ../.env has the demo's settings (env_setup.py: asks for what's
+# missing). The download itself is ../data/_run.sh (the 10-K downloader). This script
+# runs it for fiscal year 2025, then runs main.py to show what was produced.
 
 # Error out if executed instead of sourced (bash or zsh)
 if { [ -n "$BASH_VERSION" ] && [ "${BASH_SOURCE[0]}" = "$0" ]; } || \
@@ -18,10 +19,15 @@ if [ ! -f main.py ] || [ ! -f ../data/_run.sh ]; then
   return 1
 fi
 
-# 1. Download and convert, in a subshell: the downloader uses its own venv (../data/venv).
-( cd ../data && source _run.sh years=2025 ) || return 1
-
-# 2. Inspect the result, with the venv shared by every step: demos/autograph/venv
+# The venv shared by every step: demos/autograph/venv
 [ -d ../venv ] || python3 -m venv ../venv || return 1
 source ../venv/bin/activate || return 1
+
+# 1. Settings: create ../.env (or fill in what it's missing), asking you or letting you edit it.
+python env_setup.py || return 1
+
+# 2. Download and convert, in a subshell: the downloader uses its own venv (../data/venv).
+( cd ../data && source _run.sh years=2025 ) || return 1
+
+# 3. Inspect the result.
 python main.py "$@"

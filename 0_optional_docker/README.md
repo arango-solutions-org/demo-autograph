@@ -4,18 +4,22 @@
 
 Otherwise, Arango's official installer sets up a complete local platform in about 10 minutes, most of it spent downloading container images.
 
+**First, get a license key for the free Developer Edition:** [arango.ai/arango-developer-edition](https://arango.ai/arango-developer-edition/) (name, work email, company; no credit card). It arrives by email.
+
 ```bash
 cd demos/autograph/0_optional_docker
-export ARANGO_LICENSE_KEY=...      # optional: otherwise the installer asks for it
+export ARANGO_LICENSE_KEY=...      # optional: otherwise _run.sh asks for it
 source _run.sh
 ```
 
-`_run.sh` does four things:
+If the local platform is already installed (the kind cluster `arango-platform` exists), `_run.sh` skips the install: it saves `.env` if needed, offers the port-forward and runs `verify`. To reinstall from scratch, delete the platform with step 6 first.
+
+Otherwise `_run.sh` does four things:
 
 1. **Checks your machine** (`python main.py check`): Docker running with at least 4 CPUs and 8 GB of memory, 50 GB of free disk, and which Kubernetes cluster `kubectl` points at.
-2. **Asks, then runs the installer** from `releases.license.arango.ai`. It's the same command as in Arango's [quick start](https://docs.arango.ai/get-started/).
-3. **Opens a port-forward** so the platform is reachable at `https://127.0.0.1:8529`.
-4. **Verifies** that the database and the AI Suite answer (`python main.py verify`), and prints the lines for your `.env`.
+2. **Asks, then runs the installer** from `releases.license.arango.ai`. It's the same command as in Arango's [quick start](https://docs.arango.ai/get-started/). If `ARANGO_LICENSE_KEY` isn't set, it first points you to the free Developer Edition page and asks for your key.
+3. **Asks `Start the port-forwarding now? [Y/n]`**, which is step 1 of the installer's "Next Steps". The port-forward runs in the background and makes the platform reachable at `https://127.0.0.1:8529`; `_run.sh` reports whether it started, its PID, how to stop it (`kill <pid>`) and start it again (`source _run.sh port-forward`), and the UI address, username and password.
+4. **Verifies** that the database and the AI Suite answer (`python main.py verify`), and saves the local platform's settings to `demos/autograph/.env` if they aren't there yet. (The installer's defaults are saved straight after the install too, so the file exists even if you skip the port-forward.) At the end it asks for your `OPENAI_API_KEY` and `MY_EMAIL` if `.env` doesn't have them yet, and saves them there. Press Enter to skip and edit `.env` yourself instead.
 
 ## What you need
 
@@ -23,7 +27,7 @@ source _run.sh
 |---|---|
 | **Docker** | Docker Desktop on macOS, Docker Engine on Linux. Give it at least 4 CPUs and 8 GB of memory (Docker Desktop → Settings → Resources). |
 | **Disk** | 50 GB free. The images are large. |
-| **License key** | Free, from Arango's Developer Edition page (name, work email, company, country; no credit card). |
+| **License key** | Free, from the [Developer Edition page](https://arango.ai/arango-developer-edition/) (name, work email, company, country; no credit card). |
 | **kubectl, helm, kind** | Installed by the installer if missing (with Homebrew on macOS). |
 
 ## What the installer builds
@@ -45,7 +49,7 @@ kubectl get pods -n arango -w
 
 ## After installing
 
-The web UI is at **https://127.0.0.1:8529/ui/**. Log in as `root` with password `test`, which are local-only defaults. Your browser will warn about the self-signed certificate, so accept it. For the same reason, the `.env` needs `ARANGO_VERIFY_TLS=false`:
+The web UI is at **https://127.0.0.1:8529/ui/**. Log in as `root` with password `test`, which are local-only defaults. Your browser will warn about the self-signed certificate, so accept it. For the same reason, the `.env` needs `ARANGO_VERIFY_TLS=false`. Step 0 writes these lines for you; add your OpenAI key and email:
 
 ```bash
 ARANGO_URL=https://127.0.0.1:8529
@@ -56,10 +60,10 @@ OPENAI_API_KEY=sk-...
 MY_EMAIL=you@example.com   # for the SEC, not Arango (see the main README)
 ```
 
-**The port-forward is what connects `127.0.0.1:8529` to the cluster.** It stops when you close the terminal or restart your laptop. When the demo can't connect, restart it:
+**The port-forward is what connects `127.0.0.1:8529` to the cluster.** `_run.sh` starts it in the background. It stops when you restart your laptop, and sometimes drops on its own. When the demo can't connect, restart it:
 
 ```bash
-kubectl port-forward -n arango service/deployment-ea 8529:8529
+source _run.sh port-forward
 ```
 
 To check again at any time: `source _run.sh verify`.
@@ -72,10 +76,12 @@ To check again at any time: `source _run.sh verify`.
 
 ## Remove it
 
-[Step 6](../6_teardown/) removes what the demo created. To remove the whole local platform:
+When you're done:
 
 ```bash
-kind delete cluster --name arango-platform
+cd ../6_teardown && . ./_run.sh
 ```
+
+It finds the local platform and offers to delete all of it (the kind cluster `arango-platform`, which takes everything the demo created with it), and stops the port-forward.
 
 > We tested `check` and `verify` against a running local platform. We didn't re-run the installer itself, so follow Arango's quick-start page if its behaviour differs from the description here.

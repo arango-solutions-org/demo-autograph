@@ -52,11 +52,17 @@ The Python SDK can deploy and undeploy services, but it has no call yet to delet
 
 ## A local platform from step 0
 
-The teardown empties the platform but leaves it running. To remove it completely:
+If you installed the platform in step 0, the teardown finds its kind cluster (when `.env` points at `127.0.0.1`) and asks first whether to delete the whole platform:
 
-```bash
-kind delete cluster --name arango-platform
+```text
+This machine runs the local platform from step 0 (kind cluster `arango-platform`).
+Delete the whole local platform? Everything the demo created goes with it. [y/N] y
+- stopped the port-forward
+- deleting the kind cluster `arango-platform` (about a minute) ...
+Clean: the local platform is gone. To install it again, go back to step 0.
 ```
+
+Answer `n` to keep the platform and remove only what the demo created, as above. `--yes` deletes the whole platform without asking.
 
 ## Start over
 

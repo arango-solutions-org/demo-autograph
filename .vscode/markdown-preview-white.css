@@ -1,0 +1,29 @@
+/* White Markdown preview, whatever the VS Code theme (set in markdown.styles). */
+html, body {
+  background-color: #ffffff !important;
+  color: #1f2328 !important;
+}
+h1, h2, h3, h4, h5, h6, strong { color: #1f2328 !important; }
+h1, h2 { border-bottom-color: #d1d9e0 !important; }
+a { color: #0969da !important; }
+hr { background-color: #d1d9e0 !important; border-color: #d1d9e0 !important; }
+blockquote {
+  background: #f6f8fa !important;
+  border-left-color: #d1d9e0 !important;
+  color: #59636e !important;
+}
+code { color: #1f2328 !important; background-color: #eff1f3 !important; }
+pre, pre code, .hljs {
+  background-color: #f6f8fa !important;
+  color: #1f2328 !important;
+  border-color: #d1d9e0 !important;
+}
+table th, table td { border-color: #d1d9e0 !important; }
+table > thead > tr > th { background-color: #f6f8fa !important; }
+table > tbody > tr:nth-child(even) > td { background-color: #fafbfc !important; }
+/* syntax colours readable on white (overrides the dark theme's highlight colours) */
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in { color: #cf222e !important; }
+.hljs-string, .hljs-attr { color: #0a3069 !important; }
+.hljs-comment { color: #6e7781 !important; }
+.hljs-number, .hljs-literal { color: #0550ae !important; }
+.hljs-title, .hljs-function { color: #8250df !important; }

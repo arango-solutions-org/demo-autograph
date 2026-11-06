@@ -43,11 +43,12 @@ You don't write extraction prompts, chunking code or a vector pipeline. **AutoGr
 
 **You need**
 - an **Arango Contextual Data Platform** with the AI Suite. If you don't have one, [step 0](#step-0--optional-run-the-platform-locally) installs it on your laptop.
+- for a local install (step 0), an **Arango license key** for the free Developer Edition (no credit card). Get one at [arango.ai/arango-developer-edition](https://arango.ai/arango-developer-edition/); it arrives by email, so request it before you start.
 - an **OpenAI API key**: AutoGraph and the retriever call OpenAI's models with it,
 - **Python 3.12+** and `bash` or `zsh`.
 - **your email address**, for the SEC. See below.
 
-**Put your credentials in `autograph/.env`.** Every step looks for the nearest `.env` in its own folder or any folder above it:
+**Your credentials go in `autograph/.env`.** Every step looks for the nearest `.env` in its own folder or any folder above it. You don't have to write it by hand: step 0 saves the local platform's settings there, and step 1 asks for whatever is still missing (or creates the file with empty values for you to fill in). It looks like this:
 
 ```bash
 ARANGO_URL=https://<your-deployment>:8529
@@ -150,22 +151,22 @@ The two graphs share **no edge**. They're joined by a value: every knowledge-gra
 
 ## Step 0 · Optional: run the platform locally
 
-**Skip this step if you already have a platform with the AI Suite.** Put its URL and credentials in `.env` and go to [step 1](#step-1--get-the-example-data).
+**Skip this step if you already have a platform with the AI Suite.** Go to [step 1](#step-1--get-the-example-data): it asks for the platform's URL and credentials and saves them in `.env`.
 
 Otherwise, Arango's official installer sets up a complete local platform in about 10 minutes, most of it spent downloading container images.
 
 ```bash
 cd autograph/0_optional_docker
-export ARANGO_LICENSE_KEY=...      # optional: otherwise the installer asks for it
+export ARANGO_LICENSE_KEY=...      # optional: otherwise _run.sh asks for it
 source _run.sh
 ```
 
 `_run.sh` does four things:
 
 1. **Checks your machine** (`python main.py check`).
-2. **Asks, then runs the installer** from `releases.license.arango.ai`. It's the same command as in Arango's [quick start](https://docs.arango.ai/get-started/).
-3. **Opens a port-forward**, so the platform answers at `https://127.0.0.1:8529`.
-4. **Verifies** that the database and the AI Suite answer (`python main.py verify`), and prints the lines for your `.env`.
+2. **Asks, then runs the installer** from `releases.license.arango.ai`. It's the same command as in Arango's [quick start](https://docs.arango.ai/get-started/). Without `ARANGO_LICENSE_KEY` set, it first points you to the free [Developer Edition page](https://arango.ai/arango-developer-edition/) and asks for your key.
+3. **Asks `Start the port-forwarding now? [Y/n]`**. The port-forward runs in the background so the platform answers at `https://127.0.0.1:8529`; `_run.sh` reports its PID and how to stop it and start it again.
+4. **Verifies** that the database and the AI Suite answer (`python main.py verify`), and saves the local platform's settings to `demos/autograph/.env` if they aren't there yet. (The installer's defaults are saved straight after the install too, so the file exists even if you skip the port-forward.) At the end it asks for your `OPENAI_API_KEY` and `MY_EMAIL` if `.env` doesn't have them yet, and saves them there. Press Enter to skip and edit `.env` yourself instead.
 
 **What you need**
 
@@ -173,7 +174,7 @@ source _run.sh
 |---|---|
 | **Docker** | Docker Desktop on macOS, Docker Engine on Linux, with at least 4 CPUs and 8 GB of memory (Docker Desktop → Settings → Resources) |
 | **Disk** | 50 GB free: the images are large |
-| **License key** | free, from Arango's Developer Edition page (no credit card) |
+| **License key** | free, from the [Developer Edition page](https://arango.ai/arango-developer-edition/) (no credit card) |
 | **kubectl, helm, kind** | installed by the installer if missing (with Homebrew on macOS) |
 
 The check, on a machine that already has a local platform:
@@ -201,7 +202,7 @@ Checking this machine (Darwin arm64):
 
 The services the demo starts later become more pods in the same namespace. Watch them appear with `kubectl get pods -n arango -w`.
 
-**After installing.** The web UI is at **https://127.0.0.1:8529/ui/**. Log in as `root` with password `test`, local-only defaults, and accept the self-signed certificate warning. For the same reason, set `ARANGO_VERIFY_TLS=false` in `.env`:
+**After installing.** The web UI is at **https://127.0.0.1:8529/ui/**. Log in as `root` with password `test`, local-only defaults, and accept the self-signed certificate warning. For the same reason, `.env` needs `ARANGO_VERIFY_TLS=false`. Step 0 writes these lines for you; add your OpenAI key and email:
 
 ```bash
 ARANGO_URL=https://127.0.0.1:8529
@@ -213,7 +214,7 @@ MY_EMAIL=you@example.com   # for the SEC, not Arango (see "Before you start")
 ```
 
 > **Watch out**
-> - **The port-forward is what connects `127.0.0.1:8529` to the cluster**, and it stops when you close the terminal or restart. If the demo can't connect, restart it: `kubectl port-forward -n arango service/deployment-ea 8529:8529`
+> - **The port-forward is what connects `127.0.0.1:8529` to the cluster**, and it stops when you close the terminal or restart. Step 0 starts it in the background. If the demo can't connect, restart it: `cd 0_optional_docker && source _run.sh port-forward`
 > - **The installer installs into whatever cluster `kubectl` points at**, if that cluster answers. Only when none answers does it create the kind cluster. `main.py check` tells you which case you're in.
 > - If something fails, read `~/.arango-install.log`.
 > - We tested `check` and `verify` against a running local platform, but didn't re-run the installer itself. If it behaves differently, follow Arango's quick-start page.
@@ -231,7 +232,7 @@ source _run.sh
 
 `_run.sh` runs the 10-K downloader in [`data/`](data/) for fiscal year 2025 (`data/_run.sh years=2025`), then `main.py` shows what it produced. The files land in `data/10k_markdown/`, and **step 2 uploads every file in that folder**.
 
-The downloader needs `MY_EMAIL` in `.env`. The SEC, not Arango, requires a contact email from everyone who downloads from EDGAR (see [Before you start](#before-you-start)).
+First, `_run.sh` runs `env_setup.py`: with no `.env`, it lets you enter the settings or creates the file with empty values for you to fill in; with some values missing, it asks for just those. The downloader needs `MY_EMAIL`. The SEC, not Arango, requires a contact email from everyone who downloads from EDGAR (see [Before you start](#before-you-start)).
 
 ### Why 10-Ks?
 
@@ -808,7 +809,7 @@ The demo created things in five places, removed here in reverse order of creatio
 
 > **The trap: files live outside the database.** Dropping the database does **not** delete uploaded files. Worse, AutoGraph *locks* every file that's part of a built corpus (`safe_to_delete: false`), and a plain delete skips locked files without failing. We hit this while writing the demo: a rebuild showed 9 documents instead of 7, two of them reports that should have been deleted, because a new project with the same name and category picked them up. The teardown therefore unlocks the scope first (`POST .../rag-input/safe-to-delete-scope`), then deletes it, and reports what was deleted or is still locked.
 
-The SDK can't yet delete projects, files or secret profiles, so those use the platform's REST API through the SDK's connection. The teardown doesn't touch anything else on the deployment, or your local files: rebuild from step 2 without downloading again. To remove a local platform from step 0 entirely: `kind delete cluster --name arango-platform`.
+The SDK can't yet delete projects, files or secret profiles, so those use the platform's REST API through the SDK's connection. The teardown doesn't touch anything else on the deployment, or your local files: rebuild from step 2 without downloading again. If you installed the local platform in step 0, the teardown offers to delete all of it (the kind cluster `arango-platform`) and stops the port-forward.
 
 ---
 
@@ -844,7 +845,7 @@ autograph/
 ├── docs/                   images and diagrams for this guide (Mermaid sources in docs/diagrams/)
 ├── data/                   the 10-K downloader (step 1 runs it) and its output, 10k_markdown/
 ├── 0_optional_docker/      main.py · _run.sh · requirements.txt · README.md
-├── 1_example_data/         main.py · _run.sh · README.md
+├── 1_example_data/         main.py · env_setup.py · _run.sh · README.md
 ├── 2_corpus_graph/         main.py · _run.sh · requirements.txt · README.md
 ├── 3_knowledge_graph/      ...
 ├── 4_base_retriever/

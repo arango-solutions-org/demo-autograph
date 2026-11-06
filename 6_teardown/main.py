@@ -13,11 +13,15 @@ It works in the reverse order of creation, and is safe to run more than once:
      step 5, and the query logs go with it,
   5. delete the secret profile holding the OpenAI key.
 
-It does not touch anything else on the deployment, or the files on your machine.
-If you installed a local platform in step 0, delete it with:
-    kind delete cluster --name arango-platform
+If you installed the local platform in step 0 (the kind cluster `arango-platform`)
+and .env points at it, it offers to delete the whole platform instead: that removes
+all of the above with it, and stops the port-forward.
+
+Otherwise it does not touch anything else on the deployment, or the files on your machine.
 """
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,6 +35,8 @@ DB_NAME = "sec_filings_py"
 PROJECT_NAME = "SEC10K_py"
 CATEGORY = "annual_reports"
 SECRET_PROFILE_NAME = f"{PROJECT_NAME}-openai"
+LOCAL_CLUSTER = "arango-platform"  # the kind cluster step 0's installer creates
+PORT_FORWARD = "kubectl port-forward -n arango service/deployment-ea 8529:8529"
 
 
 # --- Connect -------------------------------------------------------------------
@@ -41,10 +47,13 @@ def load_settings():
         if (folder / ".env").is_file():
             load_dotenv(folder / ".env")
             break
+    return os.environ.get("ARANGO_VERIFY_TLS", "true").lower() != "false"
+
+
+def check_settings():
     missing = [k for k in ("ARANGO_URL", "ARANGO_USERNAME", "ARANGO_PASSWORD") if not os.environ.get(k)]
     if missing:
         sys.exit(f"Missing settings: {', '.join(missing)}. Put them in a .env file (see the main README).")
-    return os.environ.get("ARANGO_VERIFY_TLS", "true").lower() != "false"
 
 
 def find_secret_profile(ai, name):
@@ -60,8 +69,35 @@ def find_secret_profile(ai, name):
         offset += len(page["profiles"])
 
 
+def local_platform_exists():
+    """True if step 0's kind cluster is on this machine and .env points at it (or at nothing)."""
+    url = os.environ.get("ARANGO_URL", "")
+    if not shutil.which("kind") or (url and not any(h in url for h in ("127.0.0.1", "localhost"))):
+        return False
+    clusters = subprocess.run(["kind", "get", "clusters"], capture_output=True, text=True).stdout.split()
+    return LOCAL_CLUSTER in clusters
+
+
+def delete_local_platform():
+    """Delete step 0's whole local platform: everything the demo made goes with it."""
+    subprocess.run(["pkill", "-f", PORT_FORWARD], capture_output=True)
+    print("- stopped the port-forward")
+    print(f"- deleting the kind cluster `{LOCAL_CLUSTER}` (about a minute) ...")
+    subprocess.run(["kind", "delete", "cluster", "--name", LOCAL_CLUSTER], check=True)
+    print("Clean: the local platform is gone. To install it again, go back to step 0.")
+
+
 def main():
     verify = load_settings()
+    if local_platform_exists():
+        print(f"This machine runs the local platform from step 0 (kind cluster `{LOCAL_CLUSTER}`).")
+        answer = "y" if "--yes" in sys.argv else input(
+            "Delete the whole local platform? Everything the demo created goes with it. [y/N] ").strip().lower()
+        if answer in ("y", "yes"):
+            delete_local_platform()
+            return
+        print("Keeping the platform. Removing only what the demo created:\n")
+    check_settings()
     if not verify:
         import urllib3
         urllib3.disable_warnings()

@@ -9,7 +9,12 @@ source _run.sh
 
 `_run.sh` runs the 10-K downloader in [`../data`](../data/) for fiscal year 2025 (`../data/_run.sh years=2025`), then runs `main.py` to show what it produced. The files land in `../data/10k_markdown/`, and step 2 uploads every file in that folder.
 
-**Set `MY_EMAIL` in `autograph/.env` first** (for example `MY_EMAIL=you@example.com`). This is an SEC requirement, not an Arango one: the SEC asks every program that downloads from EDGAR to identify itself with a contact email ([Accessing EDGAR data](https://www.sec.gov/os/accessing-edgar-data)). The address is sent only to the SEC. Without it, the downloader stops and tells you what to add.
+**First, `_run.sh` checks your settings** (`env_setup.py`). Every step reads them from `autograph/.env`:
+
+- **No `.env` yet** (for example, you skipped step 0): choose to enter the settings right there (Arango URL, username, password, OpenAI API key, email), or to get a `.env` with empty values that you fill in yourself before running `_run.sh` again.
+- **A `.env` with values missing:** it asks for just those. Press Enter to skip one and add it later.
+
+Step 1 itself only needs `MY_EMAIL`. This is an SEC requirement, not an Arango one: the SEC asks every program that downloads from EDGAR to identify itself with a contact email ([Accessing EDGAR data](https://www.sec.gov/os/accessing-edgar-data)). The address is sent only to the SEC. Without it, step 1 stops and tells you what to add.
 
 ## Why 10-Ks?
 
