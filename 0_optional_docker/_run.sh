@@ -134,16 +134,19 @@ if [ "$answer" = "y" ] || [ "$answer" = "Y" ]; then
     https://releases.license.arango.ai/releases/plg/install.sh || return 1
   # The key goes to the installer only, not into your shell. Log: ~/.arango-install.log
   ARANGO_LICENSE_KEY="$license_key" bash "$installer"
-  status=$?
+  # Not "status": zsh reserves that name (read-only), and assigning it aborts this script.
+  installer_status=$?
   rm -f "$installer"
   unset license_key
-  if [ $status -ne 0 ]; then
+
+  # Save the platform's settings (the installer's defaults) to ../.env, unless it has them
+  # already. Done even if the installer failed, so .env is there when you re-run.
+  python main.py save-env
+
+  if [ $installer_status -ne 0 ]; then
     echo "❌ The installer stopped (see its message above). Fix that, then run  source _run.sh  again." >&2
     return 1
   fi
-
-  # Save the platform's settings (the installer's defaults) to ../.env, unless it has them already.
-  python main.py save-env
 
   # 3. The installer's "Next Steps" ask for a port-forward: offer to start it in the background.
   offer_port_forward || return
