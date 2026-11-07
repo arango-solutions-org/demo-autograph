@@ -7,9 +7,9 @@ cd demos/autograph/1_example_data
 source _run.sh
 ```
 
-`_run.sh` runs the 10-K downloader in [`../data`](../data/) for fiscal year 2025 (`../data/_run.sh years=2025`), then runs `main.py` to show what it produced. The files land in `../data/10k_markdown/`, and step 2 uploads every file in that folder.
+`main.py` checks your settings, downloads the fiscal-2025 10-Ks, converts them to Markdown, then shows what it produced. This folder holds only code: everything it downloads or writes goes in `../data/`. The files land in `../data/10k_markdown/`, and step 2 uploads every file in that folder.
 
-**First, `_run.sh` checks your settings** (`env_setup.py`). Every step reads them from `autograph/.env`:
+**First, it checks your settings.** Every step reads them from `autograph/.env`:
 
 - **No `.env` yet** (for example, you skipped step 0): choose to enter the settings right there (Arango URL, username, password, OpenAI API key, email), or to get a `.env` with empty values that you fill in yourself before running `_run.sh` again.
 - **A `.env` with values missing:** it asks for just those. Press Enter to skip one and add it later.
@@ -26,7 +26,7 @@ A 10-K is the annual report every U.S. public company must file with the SEC. It
 
 ## From EDGAR to Markdown
 
-What the SEC's EDGAR system gives you is not a document. It's a `full-submission.txt` of 10 to 20 MB that bundles about 100 files: the 10-K itself (as HTML with embedded XBRL tags), the exhibits, XBRL schemas, and images and spreadsheets encoded as text. The downloader:
+What the SEC's EDGAR system gives you is not a document. It's a `full-submission.txt` of 10 to 20 MB that bundles about 100 files: the 10-K itself (as HTML with embedded XBRL tags), the exhibits, XBRL schemas, and images and spreadsheets encoded as text. `main.py`:
 
 1. downloads that bundle into `../data/sec-edgar-filings/`,
 2. keeps only the 10-K, the first document in the bundle,
@@ -38,7 +38,7 @@ That title line matters. In step 3, AutoGraph cuts each file into chunks of abou
 
 ## What you get
 
-`main.py` reads the files back and shows what AutoGraph will receive:
+Finally, `main.py` reads the files back and shows what AutoGraph will receive:
 
 ```text
   file                   company                    fiscal year ended     size   ~tokens  ~chunks
@@ -60,7 +60,7 @@ The token count is the budget for step 3. At roughly 4 characters per token, the
 ## Try it
 
 - Open `../data/10k_markdown/AAPL_FY2025_10-K.md` and search for `Item 1A`: that's the risk factors section the LLM will read.
-- More years: `cd ../data && source _run.sh years=2023,2024` adds two more years per company. **Every file in `10k_markdown/` is uploaded in step 2**, so expect more cost and time in step 3.
-- Other companies: edit `COMPANIES` in `../data/main.py`. Any ticker that files 10-Ks works.
+- More years: `source _run.sh years=2023,2024` adds two more years per company. **Every file in `10k_markdown/` is uploaded in step 2**, so expect more cost and time in step 3.
+- Other companies: edit `COMPANIES` in `main.py`. Any ticker that files 10-Ks works.
 
 **Next:** [step 2](../2_corpus_graph/) uploads these files and builds the corpus graph.

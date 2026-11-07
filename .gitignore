@@ -14,3 +14,4 @@ data/10k_markdown/
 
 # OS
 .DS_Store
+.vscode/

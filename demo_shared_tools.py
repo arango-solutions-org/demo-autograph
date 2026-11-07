@@ -13,8 +13,8 @@ folder to Python's import path:
 
 Only the standard library is imported at the top of this file. The database
 drivers (python-arango, arango-ai-sdk) and python-dotenv are imported inside the
-functions that use them, so steps that don't install them (step 1, data/) can
-still use the rest.
+functions that use them, so a step that doesn't need them (step 1) doesn't
+pay for the import.
 """
 import os
 import re
@@ -50,8 +50,11 @@ CHAT_MODEL = "gpt-5.4-mini"
 # and they are compared with the vectors AutoGraph made in steps 2 and 3.
 EMBEDDING_MODEL = "text-embedding-3-small"
 
-# The Markdown 10-Ks: written by data/main.py (run by step 1), uploaded by step 2.
-FILINGS_DIR = REPO_ROOT / "data" / "10k_markdown"
+# Generated data only, no code: the raw SEC downloads and the Markdown 10-Ks.
+DATA_DIR = REPO_ROOT / "data"
+
+# The Markdown 10-Ks: written by step 1, uploaded by step 2.
+FILINGS_DIR = DATA_DIR / "10k_markdown"
 
 # Extra instructions sent to the chat model with every question (steps 4 and 5).
 ANSWER_STYLE = "Answer in at most 150 words."
@@ -64,7 +67,7 @@ SEC_USER_AGENT = "Arango AutoGraph demo"
 # The title line of each 10-K Markdown file
 # =============================================================================
 #
-# data/main.py puts this line first in every file. Step 1 reads it back to show
+# Step 1 puts this line first in every file. Step 1 reads it back to show
 # what was downloaded, and step 5 reads it from the knowledge graph to link
 # financial figures to the right 10-K.
 
