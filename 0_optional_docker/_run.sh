@@ -33,6 +33,18 @@ if [ "$(cat "$marker" 2>/dev/null)" != "$(cksum < ../requirements.txt)" ]; then
   cksum < ../requirements.txt > "$marker"
 fi
 
+# The installer gives the File Parser worker a 512 MiB memory limit. That is too little to
+# fully parse a 10-K: the worker is OOM-killed again and again, AutoGraph's strategizer
+# waits 45 minutes for it, then proposes entity types from the cover pages alone.
+# Raise the limit to 2 GiB on the ArangoPlatformService the operator builds the worker from
+# (patching the Deployment directly would be undone by the operator).
+raise_file_parser_memory() {
+  kubectl -n arango patch arangoplatformservice arangodb-file-parser --type merge \
+    -p '{"spec":{"values":{"workerDefault":{"resources":{"limits":{"memory":"2Gi"}}}}}}' >/dev/null \
+    && echo "✅ File Parser worker memory limit set to 2Gi (the installer's 512Mi is too small for 10-Ks)" \
+    || echo "⚠️  Could not raise the File Parser worker's memory limit; large files may stall AutoGraph." >&2
+}
+
 # Start the port-forward that makes the database reachable on https://127.0.0.1:8529,
 # in the background (it keeps running after this script ends, until you close the
 # terminal session, restart, or tear down in step 6).
@@ -99,6 +111,7 @@ fi
 if command -v kind >/dev/null && kind get clusters 2>/dev/null | grep -qx arango-platform; then
   echo "The local platform is already installed (kind cluster arango-platform)."
   echo "To reinstall it from scratch: cd ../6_teardown && . ./_run.sh  (answer y), then run this again."
+  raise_file_parser_memory
   python main.py save-env
   offer_port_forward || return
   python main.py verify
@@ -147,6 +160,8 @@ if [ "$answer" = "y" ] || [ "$answer" = "Y" ]; then
     echo "❌ The installer stopped (see its message above). Fix that, then run  source _run.sh  again." >&2
     return 1
   fi
+
+  raise_file_parser_memory
 
   # 3. The installer's "Next Steps" ask for a port-forward: offer to start it in the background.
   offer_port_forward || return
