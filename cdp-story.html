@@ -1,0 +1,825 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How Nimbus taught its agents to show their work</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #ffffff; --fg: #1d293d; --muted: #62748e; --card: #f8fafc; --border: #e2e8f0; --strong: #90a1b9;
+  --primary: #00576e; --primary-fg: #f8fafc; --primary-hover: #014654;
+  --secondary: #e2e8f0; --secondary-fg: #1d293d; --secondary-hover: #cad5e2;
+  --ring: rgba(6, 131, 138, 0.5);
+  --teal: #06838a; --teal-soft: #cdeaeb; --hl: #eefbd5; --hl-line: #00576e; --hl-text: #014654; --ok: #016630;
+  --biz: #3c6e1f; --tech: #45556c; --tech-bg: #f1f5f9; --tech-line: #cad5e2;
+  --bad: #c10007; --bad-bg: #fef2f2;
+  --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #020618; --fg: #f8fafc; --muted: #90a1b9; --card: #0f172b; --border: rgba(255, 255, 255, 0.1); --strong: #62748e;
+    --primary: #befe99; --primary-fg: #014654; --primary-hover: #b0eb8f; --secondary: #314158; --secondary-fg: #f8fafc; --secondary-hover: #45556c;
+    --ring: rgba(190, 254, 153, 0.5); --teal-soft: #0c3a47; --hl: rgba(190, 254, 153, 0.16); --hl-line: #befe99; --hl-text: #befe99; --ok: #05df72;
+    --biz: #befe99; --tech: #90a1b9; --tech-bg: rgba(255, 255, 255, 0.04); --tech-line: rgba(255, 255, 255, 0.16); --bad: #ff6467; --bad-bg: rgba(255, 100, 103, 0.08);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #020618; --fg: #f8fafc; --muted: #90a1b9; --card: #0f172b; --border: rgba(255, 255, 255, 0.1); --strong: #62748e;
+  --primary: #befe99; --primary-fg: #014654; --primary-hover: #b0eb8f; --secondary: #314158; --secondary-fg: #f8fafc; --secondary-hover: #45556c;
+  --ring: rgba(190, 254, 153, 0.5); --teal-soft: #0c3a47; --hl: rgba(190, 254, 153, 0.16); --hl-line: #befe99; --hl-text: #befe99; --ok: #05df72;
+  --biz: #befe99; --tech: #90a1b9; --tech-bg: rgba(255, 255, 255, 0.04); --tech-line: rgba(255, 255, 255, 0.16); --bad: #ff6467; --bad-bg: rgba(255, 100, 103, 0.08);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; line-height: 20px; }
+button { font: inherit; color: inherit; }
+code, pre { font-family: var(--mono); font-size: 13px; }
+code { background: var(--tech-bg); border: 1px solid var(--tech-line); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+:where(button, [tabindex], input):focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+
+.top { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--border); }
+.brand { height: 22px; width: auto; } .top .lg-l { display: none; }
+:root[data-theme="light"] .top .lg-d { display: none; } :root[data-theme="light"] .top .lg-l { display: block; }
+.app { font-size: 14px; font-weight: 500; color: var(--muted); } .grow { flex: 1; }
+.btn { height: 36px; padding: 0 12px; border-radius: 8px; border: 0; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn.sm { height: 32px; padding: 0 10px; }
+.btn.primary { background: var(--primary); color: var(--primary-fg); } .btn.primary:hover { background: var(--primary-hover); }
+.btn.secondary { background: var(--secondary); color: var(--secondary-fg); } .btn.secondary:hover { background: var(--secondary-hover); }
+.btn.ghost { background: transparent; } .btn.ghost:hover { background: var(--secondary); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.icon-btn { width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.icon-btn:hover { background: var(--secondary); } .icon-btn svg { width: 18px; height: 18px; }
+.icon-sun { display: none; } :root[data-theme="dark"] .icon-sun { display: block; } :root[data-theme="dark"] .icon-moon { display: none; }
+
+main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
+
+/* the story spine */
+.spine { display: grid; gap: 8px; margin: 4px 0 14px; }
+.ph { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ph-track { display: flex; gap: 2px; }
+.ph-dot { flex: 1; height: 6px; min-width: 3px; border-radius: 3px; border: 0; padding: 0; cursor: pointer; background: var(--border); }
+.ph-dot:hover { background: var(--strong); } .ph-dot.past { background: var(--teal); }
+.ph-dot.cur { background: var(--primary); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ring); }
+.ph-l { font-size: 13px; line-height: 18px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph.on .ph-l { color: var(--fg); font-weight: 600; }
+
+/* the stage: one picture that builds on itself */
+.stage-wrap { overflow-x: auto; border-radius: 12px; }
+.stage { position: relative; width: 100%; min-width: 1060px; aspect-ratio: 1200 / 680; container-type: inline-size; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; font-size: 14px; line-height: 20px; }
+.bx { position: absolute; border-radius: 10px; border: 1.5px solid var(--strong); background: var(--bg); overflow: hidden; opacity: 0;
+  transition: left 900ms cubic-bezier(.4, 0, .2, 1), top 900ms cubic-bezier(.4, 0, .2, 1), width 900ms cubic-bezier(.4, 0, .2, 1), height 900ms cubic-bezier(.4, 0, .2, 1), opacity 500ms ease-out; }
+.bx.on { opacity: 1; }
+.bx > .bl { position: absolute; left: 0.9cqw; top: 0.6cqw; font-weight: 600; font-size: 14px; z-index: 2; display: flex; gap: 0.6cqw; align-items: center; }
+.bx > .bl small { font-weight: 400; color: var(--muted); font-size: 13px; }
+.bx svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#ag { border-color: var(--teal); } #rag { border-color: var(--teal); } #ag > .bl, #rag > .bl { color: var(--teal); }
+:root[data-theme="dark"] #ag > .bl, :root[data-theme="dark"] #rag > .bl { color: var(--primary); }
+#docs .stacks { position: absolute; left: 30%; right: 2%; top: 0; bottom: 0; display: flex; align-items: center; justify-content: space-around; }
+#docs .stk { display: flex; align-items: center; gap: 0.6cqw; white-space: nowrap; transition: opacity 400ms; }
+#docs .stk svg { width: 2.6cqw; height: auto; }
+
+/* fades and moves inside the picture */
+.x { opacity: 0; transition: opacity 500ms ease-out; } .x.on { opacity: 1; }
+.mv { transition: transform 1000ms cubic-bezier(.4, 0, .2, 1), opacity 500ms ease-out; }
+.late { transition-delay: 500ms; }
+.glow { fill: var(--hl); opacity: 0; transition: opacity 400ms; } .glow.on { opacity: 1; }
+.t { fill: var(--fg); font-family: "Inter", system-ui, sans-serif; font-size: 25px; }
+.t.m { fill: var(--muted); } .t.b { font-weight: 600; } .t.c { text-anchor: middle; } .t.h { fill: var(--hl-text); font-weight: 600; } .t.s { font-size: 21px; } .t.w { fill: #f8fafc; font-weight: 700; }
+.d-ink { stroke: var(--fg); } .d-mut { stroke: var(--strong); } .d-teal { stroke: var(--teal); } .s-hl { stroke: var(--hl-line); }
+.f-bg { fill: var(--bg); } .f-card { fill: var(--card); } .f-teal { fill: var(--teal); } .f-soft { fill: var(--teal-soft); } .f-hl { fill: var(--hl); } .f-ink { fill: var(--fg); } .f-mut { fill: var(--strong); } .f-hlx { fill: var(--hl-line); }
+.ch { fill: var(--teal); transition: fill 300ms, opacity 500ms ease-out 400ms; }
+.ch:not(.on) { opacity: 0; } .ch.on { opacity: 0.55; } .ch.on.lit { fill: var(--hl-line); opacity: 1; } .ch.on.gone { opacity: 0; }
+.en { fill: var(--bg); stroke: var(--fg); stroke-width: 2; transition: fill 300ms, stroke 300ms, opacity 500ms ease-out 400ms; }
+.en.lit { fill: var(--hl); stroke: var(--hl-line); stroke-width: 4; }
+.co { fill: var(--card); stroke: var(--strong); stroke-width: 2; transition: fill 300ms, stroke 300ms; }
+.co.lit { fill: var(--hl); stroke: var(--hl-line); stroke-width: 4; }
+.rel { stroke: var(--strong); stroke-width: 2; transition: stroke 300ms; } .rel.lit { stroke: var(--hl-line); stroke-width: 4; }
+.lnk { stroke: var(--hl-line); stroke-width: 2; stroke-dasharray: 6 5; }
+
+/* HTML pieces inside the stage */
+.say { border-radius: 1cqw; padding: 0.7cqw 1cqw; background: var(--bg); border: 1px solid var(--border); }
+.say.ask { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.say.ok { border-color: var(--hl-line); box-shadow: inset 3px 0 0 var(--hl-line); }
+.say.bad { border-color: var(--bad); background: var(--bad-bg); }
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 500; background: var(--secondary); color: var(--secondary-fg); }
+.chip.cite { background: var(--hl); color: var(--hl-text); box-shadow: inset 0 0 0 1px var(--hl-line); }
+.chip.full { background: var(--teal); color: #f8fafc; }
+.cites { display: flex; flex-wrap: wrap; gap: 0.5cqw; margin-top: 0.6cqw; }
+.msg { opacity: 0; transform: translateY(0.8cqw); transition: opacity 450ms ease-out, transform 450ms ease-out; margin-top: 0.8cqw; }
+.msg.on { opacity: 1; transform: none; }
+.from { font-size: 13px; color: var(--muted); margin-bottom: 0.3cqw; display: flex; align-items: center; gap: 0.5cqw; }
+.from svg { width: 1.8cqw; height: 1.8cqw; }
+.stamp { display: inline-flex; align-items: center; gap: 0.6cqw; font-weight: 700; padding: 0.4cqw 1cqw; border-radius: 0.6cqw; border: 2px solid var(--bad); color: var(--bad); }
+.stamp.good { border-color: var(--ok); color: var(--ok); }
+.why { margin-top: 0.5cqw; color: var(--muted); }
+#threads { border: 0; background: transparent; }
+#threads .cols { position: absolute; inset: 124px 0 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3cqw; padding: 0.4cqw 3cqw 4.4cqw; }
+#threads .col { background: var(--bg); border: 1px solid var(--border); border-radius: 1cqw; padding: 1.2cqw 1.4cqw; position: relative; }
+#threads .col h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+#threads .set { position: absolute; inset: 3.4cqw 1.4cqw 1.2cqw; transition: opacity 400ms; }
+#threads .foot { position: absolute; left: 3cqw; right: 3cqw; bottom: 2cqw; text-align: center; font-weight: 600; font-size: 16px; line-height: 24px; }
+#agent { display: flex; }
+#agent .bot { position: absolute; left: 1.4cqw; top: 3cqw; width: 4.6cqw; }
+#agent .lab { position: absolute; left: 6.6cqw; top: 5.4cqw; font-weight: 600; font-size: 13px; color: var(--muted); }
+#agent .bubbles { position: absolute; left: 1.2cqw; right: 1.2cqw; top: 10.6cqw; bottom: 1cqw; display: flex; flex-direction: column; gap: 0.8cqw; }
+#rag .chips { position: absolute; left: 9cqw; top: 0.6cqw; display: flex; gap: 0.5cqw; flex-wrap: wrap; }
+#rag .chips .chip { transition: background 300ms, color 300ms; }
+#rag .chips .chip.cur { background: var(--primary); color: var(--primary-fg); }
+#rag .work { position: absolute; left: 1.2cqw; right: 1.2cqw; top: 3.6cqw; bottom: 1cqw; }
+.work .fade { animation: wfade 500ms ease-out 350ms both; }
+@keyframes wfade { from { opacity: 0; transform: translateY(0.5cqw); } to { opacity: 1; transform: none; } }
+.lanes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1cqw; }
+.lane { border: 1px solid var(--border); border-radius: 0.8cqw; padding: 0.8cqw 1cqw; background: var(--card); }
+.lane b { display: block; margin-bottom: 0.3cqw; }
+.lane.hot { border-color: var(--hl-line); background: var(--hl); }
+.pts { display: flex; flex-wrap: wrap; gap: 0.5cqw; margin-top: 0.6cqw; }
+.pts .chip.out { opacity: 0.4; text-decoration: line-through; }
+.plan { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1cqw; }
+.prow { border: 1px solid var(--border); border-radius: 0.8cqw; padding: 0.7cqw 0.9cqw; background: var(--card); transition: border-color 300ms; }
+.prow.run { border-color: var(--hl-line); box-shadow: inset 3px 0 0 var(--hl-line); }
+.prow .tm { font-family: var(--mono); font-size: 13px; }
+.prow .blank { background: var(--hl); color: var(--hl-text); border-radius: 3px; padding: 0 3px; }
+.prow .res { margin-top: 0.5cqw; }
+.flow { display: flex; align-items: center; gap: 0.8cqw; flex-wrap: wrap; margin-top: 0.6cqw; }
+.flow span.arr { color: var(--muted); }
+.end { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2cqw; text-align: center; }
+.end h2 { margin: 0; font-size: 32px; line-height: 40px; letter-spacing: -0.8px; }
+
+
+#ovbx { border: 0; background: transparent; }
+#ovbx .pane { position: absolute; inset: 2.4cqw 3cqw; opacity: 0; transition: opacity 500ms ease-out; display: flex; flex-direction: column; justify-content: center; gap: 1.8cqw; }
+#ovbx .pane.on { opacity: 1; transition-delay: 200ms; }
+#ovbx h3 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.4px; }
+#ovbx .lead { margin: 0; font-size: 16px; line-height: 24px; color: var(--muted); max-width: 70ch; }
+.oflow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr auto 1fr; align-items: stretch; gap: 0.8cqw; }
+.ocard { background: var(--bg); border: 1.5px solid var(--strong); border-radius: 1cqw; padding: 1.2cqw; display: flex; flex-direction: column; gap: 0.5cqw; }
+.ocard.k { border-color: var(--teal); }
+.ocard b { font-size: 16px; line-height: 24px; } .ocard span { color: var(--muted); }
+.ocard .tag { align-self: flex-start; font-size: 13px; font-weight: 600; color: var(--teal); }
+:root[data-theme="dark"] .ocard .tag { color: var(--primary); }
+.oarr { align-self: center; color: var(--muted); font-size: 16px; }
+.otake { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2cqw; }
+.otake div { border-top: 3px solid var(--teal); padding-top: 0.8cqw; }
+.otake b { display: block; margin-bottom: 0.3cqw; }
+.oroad { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.9cqw; }
+.oroad li { font-size: 16px; line-height: 24px; display: grid; grid-template-columns: 3cqw 16cqw 1fr; gap: 1cqw; align-items: baseline; background: var(--bg); border: 1px solid var(--border); border-radius: 0.8cqw; padding: 0.9cqw 1.2cqw; }
+.oroad .n { width: 2.2cqw; height: 2.2cqw; min-width: 24px; min-height: 24px; border-radius: 50%; background: var(--primary); color: var(--primary-fg); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+.oroad b { font-weight: 600; } .oroad span.d { color: var(--muted); }
+.okeys { color: var(--muted); }
+#threads .head { position: absolute; left: 3cqw; right: 3cqw; top: 20px; }
+#threads .say, #threads .why { font-size: 16px; line-height: 24px; }
+#threads .hv { position: absolute; inset: 0; transition: opacity 400ms; }
+#threads .co-lead { margin: 0; font-size: 16px; line-height: 24px; color: var(--muted); }
+#threads .co-lead b { color: var(--fg); }
+#threads .pb { margin: 8px 0 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.4px; }
+#threads .pb small { font-size: 16px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 8px; }
+
+
+#docs > .bl { top: 50%; transform: translateY(-50%); max-width: 28%; }
+#agsvg text { text-rendering: geometricPrecision; }
+#agsvg .t.wb { fill: var(--bg); font-weight: 700; }
+#agsvg .t:not(.w):not(.wb) { paint-order: stroke; stroke: var(--bg); stroke-width: 7px; stroke-linejoin: round; }
+#agsvg .t.wb { fill: var(--bg); stroke: none; font-weight: 700; }
+#agsvg .t.lab { font-size: 18px; }
+#agsvg .t.wb { fill: var(--bg); font-weight: 700; stroke: none; }
+#edges1.on.faded { opacity: 0.4; }
+.fall { opacity: 0; } .fall.falling { animation: fall 1100ms cubic-bezier(.4, 0, .2, 1) var(--dl) both; }
+@keyframes fall { 0% { transform: translate(var(--x0), var(--y0)); opacity: 1; } 70% { transform: translate(var(--x1), var(--y1)) scale(0.8); opacity: 1; } 100% { transform: translate(var(--x1), var(--y1)) scale(0.4); opacity: 0; } }
+.chunking .ch.on { transition-delay: 1100ms; }
+#arrows .ar.on.d2 { transition-delay: 1400ms; }
+#arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; overflow: visible; }
+#arrows .ar { opacity: 0; transition: opacity 400ms ease-out; } #arrows .ar.on { opacity: 1; }
+#arrows .ar.on.d1 { transition-delay: 300ms; }
+#arrows line { stroke: var(--teal); stroke-width: 3; } #arrows path { fill: var(--teal); }
+#arrows text { fill: var(--teal); font-family: "Inter", system-ui, sans-serif; font-size: 14px; font-weight: 600; }
+:root[data-theme="dark"] #arrows line { stroke: var(--primary); } :root[data-theme="dark"] #arrows path, :root[data-theme="dark"] #arrows text { fill: var(--primary); }
+.askmode .glow.on, .askmode .ch.on.lit, .askmode .en.lit, .askmode .co.lit, .askmode .rel.lit, .askmode .lnk-on { transition-delay: 900ms; }
+#agent .task { color: var(--muted); }
+#agent .agbody { position: absolute; left: 1.2cqw; right: 1.2cqw; top: 3cqw; bottom: 1cqw; display: flex; flex-direction: column; gap: 0.7cqw; overflow: hidden; }
+#agent .agtop { display: flex; align-items: center; gap: 1cqw; }
+#agent .agtop svg { width: 4cqw; height: auto; flex: none; }
+.rwork { position: absolute; left: 1.2cqw; right: 1.2cqw; top: 3.4cqw; bottom: 0.9cqw; display: grid; grid-template-columns: 1.15fr 1fr; gap: 1.4cqw; }
+.log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15cqw; overflow: hidden; }
+.op { display: grid; grid-template-columns: 6.4cqw 1fr; gap: 0.6cqw; align-items: baseline; padding: 0.1cqw 0.5cqw; border-radius: 0.5cqw; color: var(--muted); line-height: 1.3; }
+.op b { font-family: var(--mono); font-size: 13px; font-weight: 500; letter-spacing: 0.3px; }
+.op.cur { color: var(--fg); background: var(--hl); animation: wfade 400ms ease-out both; }
+.op.cur b { color: var(--hl-text); font-weight: 600; }
+.det { border-left: 1px solid var(--border); padding-left: 1.2cqw; overflow: hidden; min-height: 0; }
+.det .fade { animation: wfade 450ms ease-out 250ms both; height: 100%; display: flex; flex-direction: column; }
+.det h5 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.plan3 { display: flex; flex-direction: column; gap: 0.5cqw; }
+.plan3 .prow { padding: 0.4cqw 0.7cqw; }
+
+/* the caption under the picture */
+#storyView:not([hidden]) { display: flex; flex-direction: column; }
+.cap { order: -1; margin: 0 0 14px; position: relative; }
+.cap .where { position: absolute; top: 18px; right: 22px; }
+.capbox .ctitle { padding-right: 110px; }
+.capbox { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 22px; }
+.kicker { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--teal); }
+:root[data-theme="dark"] .kicker { color: var(--primary); }
+.ctitle { margin: 0 0 6px; font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: -0.6px; }
+.ctext { margin: 0; font-size: 16px; line-height: 24px; max-width: 80ch; }
+.capbox.fresh .ctitle, .capbox.fresh .ctext, .capbox.fresh .api { animation: wfade 300ms ease-out both; }
+.g-biz { display: block; margin-top: 6px; color: var(--biz); }
+.g-tech { display: block; margin-top: 6px; font-family: var(--mono); font-size: 13px; line-height: 20px; color: var(--tech); }
+.api { margin-top: 10px; }
+.codebox { border: 1px solid var(--tech-line); border-radius: 8px; overflow: hidden; background: var(--bg); margin-top: 6px; }
+.codecap { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--tech-line); font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.codebox pre { margin: 0; padding: 10px 12px; overflow-x: auto; line-height: 19px; }
+.side { display: flex; flex-direction: column; gap: 10px; align-items: stretch; width: 230px; }
+.detail { display: flex; flex-direction: column; gap: 4px; }
+.detail-l { font-size: 13px; color: var(--muted); }
+.stops { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; padding: 2px; background: var(--card); }
+.stop { height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; color: var(--muted); font-weight: 500; text-align: left; display: flex; justify-content: space-between; align-items: center; }
+.stop:hover { color: var(--fg); } .stop.on { color: var(--fg); } .stop.cur { background: var(--bg); box-shadow: 0 0 0 1px var(--border); }
+.stop span { font-size: 13px; color: var(--muted); font-weight: 400; }
+.navrow { display: flex; align-items: center; gap: 8px; }
+.arrow { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.arrow:hover:not(:disabled) { border-color: var(--teal); } .arrow:disabled { opacity: 0.35; cursor: default; } .arrow svg { width: 18px; height: 18px; }
+.where { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.keys { font-size: 13px; color: var(--muted); line-height: 18px; }
+
+/* glossary */
+.gpage { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px 28px; }
+.gfilter input { width: 100%; max-width: 420px; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit; }
+.ggrid { columns: 2 380px; column-gap: 32px; margin-top: 16px; }
+.gsec { break-inside: avoid; margin-bottom: 20px; } .gsec h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.gsec dl { margin: 0; } .gsec dt { font-weight: 600; margin-top: 8px; } .gsec dd { margin: 2px 0 0; color: var(--muted); }
+.gsec dd button { all: unset; cursor: pointer; color: var(--teal); text-decoration: underline; }
+:root[data-theme="dark"] .gsec dd button { color: var(--primary); }
+
+@media (max-width: 900px) { .cap { grid-template-columns: 1fr; } .side { width: auto; } .stops { flex-direction: row; } .ph-l { display: none; } }
+@media (max-width: 640px) { main { padding: 12px 16px 32px; } .top { padding: 12px 16px; } .app { display: none; } .ctitle { font-size: 20px; line-height: 28px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <img class="brand lg-d" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNDMiIGhlaWdodD0iNzYiIGZpbGw9Im5vbmUiPjxnIGNsaXAtcGF0aD0idXJsKCNhKSI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTE0MS44NjQgMzkuNzhoLTEuNTE2bC0uMDcyLS4wMjFjLTEuMDM1LS4yNzUtMi41MzUtLjQ0LTMuODE4LS40NC00LjQ2OSAwLTguMDQ0IDEuMjUzLTEwLjUwNiAzLjYyNi0yLjQ1NyAyLjM3Mi0zLjg3IDUuOTM2LTMuODcgMTAuNzIzdjkuNTY4aC05LjAyNlYzMS43MTRoOC43OTl2NS44ODVjMi45NDgtNC4wNzcgOC4wOS02LjgwNyAxNS4wMDctNi44MDcgMS41OTMgMCAzLjQyNC4yMzMgNC41NzMuNTM4bC40MjkuMTE0djguMzQtLjAwNVpNMjE1LjE3IDMwLjc5MmM0Ljk4MiAwIDguODIgMS4yOTUgMTEuNDA3IDMuOTEgMi41ODYgMi42MTcgMy44MzMgNi40NiAzLjgzMyAxMS4zNjF2MTcuMTczaC04Ljk3di0xNi4zN2MwLTIuNzk3LS42NjctNC43NC0xLjk0NS01Ljk5My0xLjI4My0xLjI2LTMuMjgtMS45MzMtNi4xNjYtMS45NjQtMy42NDctLjAyNi02Ljc4MiAxLjA4OC05LjAwMSAzLjIxMi0yLjIxOSAyLjExOS0zLjU4IDUuMy0zLjU4IDkuNTIxdjExLjU4M2gtOC45N2wuMDUyLTMxLjUyMmg4Ljc0MnY1LjIzMmMyLjk1OS0zLjU1MyA4LjA5Ni02LjE1NCAxNC42MDQtNi4xNTRsLS4wMDYuMDFaTTI1NC41NjggMzAuNzkyYzYuMDc4IDAgMTAuODQyIDIuMDI1IDEzLjUxMiA0LjU3NHYtMy42NTdoOC45MTN2MjYuNjgzYzAgNS40MTktMS42MjUgOS43Ni01LjI2NiAxMi43MjMtMy42MjEgMi45NDItOS4xMzYgNC40NS0xNi43NTYgNC40NS02LjM5NCAwLTEyLjc1MS0xLjMzNy0xNy40NTMtMy42OTRsLjI1My0uNTEzaC0uNTc0di03LjU1M2gxLjU4OGwuMTI5LjA3M2M0LjUwMSAyLjQ4NyAxMC4wNDEgMy44NDQgMTUuOTk1IDMuODQ0IDQuODUyIDAgOC4xMzItLjc2MiAxMC4xOTEtMi4yOTUgMi4wMTctMS40OTcgMi45NjktMy44MTMgMi45NjktNy4yMTZ2LS4yOWMtMi43ODggMy4wNjYtNy41NzMgNC45MDYtMTMuNjI1IDQuOTA2LTUuODg3IDAtMTAuNjQ2LTEuNzA1LTEzLjk0Mi00LjU2NC0zLjMtMi44NjUtNS4wOTUtNi44NTktNS4wOTUtMTEuMzQ1IDAtNC40ODYgMS44NDItOC41MzcgNS4xNzMtMTEuNDU5IDMuMzI2LTIuOTE2IDguMTExLTQuNjgzIDEzLjk3Ny00LjY4M2wuMDExLjAxNlptMS42MDkgNy44OTRjLTMuNjU4IDAtNi41MjkuODQ1LTguNDc0IDIuMjc1LTEuOTI0IDEuNDE0LTIuOTY5IDMuNDE5LTIuOTY5IDUuODUzIDAgMi40MzUgMS4wMjQgNC40NDUgMi45MDIgNS44NiAxLjg5OCAxLjQyNCA0LjcxMyAyLjI2OCA4LjMwOCAyLjI2OCAzLjU5IDAgNi42NDctLjkxNyA4Ljc4OS0yLjM5MyAyLjEzNi0xLjQ3MSAzLjM0MS0zLjQ4NiAzLjM0MS01LjczNSAwLTIuMjQ4LTEuMTM4LTQuMjczLTMuMTkxLTUuNzQtMi4wNjQtMS40Ny01LjA1OS0yLjM4OC04LjcwNi0yLjM4OFpNMzAxLjU5NSAzMC43OTJjMTIuNDE2IDAgMjEuNTYxIDcuMDQ1IDIxLjU2MSAxNi42NTQgMCA5LjYwNS05LjA3OCAxNi43NzQtMjEuNTYxIDE2Ljc3NC0xMi40ODIgMC0yMS41MDQtNy4xMDctMjEuNTA0LTE2Ljc3NCAwLTkuNjY2IDkuMDg0LTE2LjY1NCAyMS41MDQtMTYuNjU0Wm0wIDcuODM3Yy0zLjk2NyAwLTcuMDE5Ljk3NC05LjA3MyAyLjU0NC0yLjAzOCAxLjU2NC0zLjExNCAzLjc0NS0zLjExNCA2LjI3MyAwIDIuNTI4IDEuMTA3IDQuNzM1IDMuMTYxIDYuMzMgMi4wNjQgMS42MDEgNS4xMjEgMi42MDEgOS4wMjYgMi42MDEgMy45MDYgMCA2Ljk3OS0uOTc0IDkuMDU4LTIuNTY0IDIuMDctMS41OCAzLjE5Mi0zLjc4NyAzLjE5Mi02LjM2N3MtMS4wOTEtNC43MDMtMy4xNDUtNi4yNjhjLTIuMDY0LTEuNTc1LTUuMTM3LTIuNTQ5LTkuMTA1LTIuNTQ5Wk0xODQuOTQ1IDMxLjgyM2gtOC45MTNWMzQuOGMtMi44OTctMi4yNTMtNy40MDgtMy44OTUtMTIuOTM4LTMuODk1LTUuOTggMC0xMC45MDUgMS44MDItMTQuMzU1IDQuODIyLTMuNDU2IDMuMDMtNS4zNjUgNy4yMzctNS4zNjUgMTEuODkgMCA0LjY1MSAxLjg2MyA4LjggNS4yOTIgMTEuNzggMy40MiAyLjk2NyA4LjMxOSA0LjcwMyAxNC4zMTQgNC43MDMgNS41MzUgMCAxMC4xMDgtMS41MTMgMTMuMTAzLTQuMTZsLjE5MiAzLjQ3IDEuMTQ4LS4wNjFoOC42NjVWMzEuODIzaC0xLjE1NC4wMTFaTTE2NC40OCA1Ni4yYy03LjM2MSAwLTExLjc4OS0zLjQ1NS0xMS43ODktOC43MDMgMC01LjI0OCA0LjU0Mi04LjcwMyAxMi4wMTctOC43MDNzMTIuNDc3IDMuNzQ1IDEyLjQ3NyA4LjcwM2MwIDQuOTU4LTUuMzQ0IDguNzAzLTEyLjcwNSA4LjcwM1oiPjwvcGF0aD48cGF0aCBmaWxsPSIjMzlCNTRBIiBkPSJNMzQzIDU4LjQxM2EuMDguMDggMCAwIDAtLjA4OC0uMDU3IDEzLjEyNSAxMy4xMjUgMCAwIDEtMTIuMDc0LTUuNTQzIDEyLjg4OCAxMi44ODggMCAwIDEtMS42ODYtMy40MDMuMDguMDggMCAwIDAtLjA4OC0uMDU3Yy0uMDQxIDAtLjA2Mi4wNDYtLjA1Ny4wODIuMTI5IDEuMjkuMDU3IDIuNTctLjE5MSAzLjc5OGExMy4xMzggMTMuMTM4IDAgMCAxLTguODcyIDkuODg5LjA4MS4wODEgMCAwIDAtLjA1Ny4wODhjLjAwNS4wNDEuMDQ3LjA2Mi4wODguMDU3YTEzLjEzIDEzLjEzIDAgMCAxIDEyLjA3NCA1LjU0MyAxMi44ODggMTIuODg4IDAgMCAxIDEuNjg2IDMuNDAzLjA4MS4wODEgMCAwIDAgLjA4OC4wNTdjLjAzNi0uMDEuMDYyLS4wNDYuMDU3LS4wODMtLjEyOS0xLjI5LS4wNTctMi41Ny4xOTEtMy43OTdhMTMuMTM4IDEzLjEzOCAwIDAgMSA4Ljg3Mi05Ljg5LjA4MS4wODEgMCAwIDAgLjA1Ny0uMDg3WiI+PC9wYXRoPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik04My41OTUgMjEuNDkzYzMuNTUuMDU3IDYuOTY5IDIuMjEyIDguOCA2LjE4NWw5LjI0OSAyMC4xMWMxLjc2OSAzLjg0NCAzLjQyNSA3LjQ1IDQuNjQgMTAuMDk3LjYxMSAxLjMyIDEuMTA3IDIuNDAzIDEuNDU0IDMuMTU0LjE3LjM3OC4zMDUuNjY5LjM5OC44Ny4wNDcuMDk5LjA4My4xNzcuMTA0LjIyOS4wMS4wMjUuMDIuMDQ2LjAyNS4wNTYgMCAuMDA2LjAwNi4wMS4wMDYuMDE2bC4wNTEuMTE0djEuNTAySDk5LjQybC0uMTUtLjM0Mi00LjE3LTkuMzc2SDcxLjQwOGwtNC4yMjEgOS4zODItLjE1Ni4zMzZoLTguNjMzVjYyLjMzbC4wNDYtLjEwOXMwLS4wMDUuMDA2LS4wMTVjLjAwNS0uMDEuMDEtLjAzMS4wMjUtLjA1N2wuMDk5LS4yMTguMzY3LS44MzRjLjMyLS43MjUuNzgxLTEuNzY2IDEuMzQ1LTMuMDQ2IDEuMTMzLTIuNTU5IDIuNjktNi4wNiA0LjM5Mi05LjgzMiAzLjM5My03LjU0MiA3LjM1Ni0xNi4xODggOS42MTEtMjAuNTU1IDIuMTYyLTQuMTg2IDUuNzQyLTYuMjI3IDkuMjk2LTYuMTdoLjAxWm0tLjE3IDcuODU5Yy0uMTMtLjAxLS4zNzMuMDU2LS43Ni40NzYtLjM3OC40MTUtLjgwOCAxLjA4OC0xLjMxIDIuMDY3LS44MzIgMS44NDQtMi41NzYgNS43MjQtNC4xMTIgOS4xNDNsLTIuMDE3IDQuNDkyYy0uMTkyLjQzLS4zNjMuODAzLS40OTcgMS4xMDNIOTEuODFjLS4xMzQtLjMtLjMtLjY3OS0uNDkxLTEuMTE0LS41MTgtMS4xNzYtMS4yMjYtMi43ODItMS45ODctNC40OTYtMS41Mi0zLjQ0LTMuMjQzLTcuMzI1LTQuMDY2LTkuMTM4LS40MDgtLjg5Ny0uNzc2LTEuNTUtMS4xMTItMS45OC0uMzQ2LS40NC0uNTktLjU0My0uNzMtLjU1M1oiPjwvcGF0aD48cGF0aCBmaWxsPSIjMTI3OTIwIiBkPSJNNTAuMDIzIDcuMDY2Yy0uODQ0LTEuNzkyLTIuMDI4LTMuMjktMy40MjUtNC4zMzYtLjU5NS0uNDQtMS4yMS0uODE4LTEuODQxLTEuMTI0YTEyLjAyMyAxMi4wMjMgMCAwIDAtMi4wMTgtLjcyNWMtMS42ODYtLjQzNS0zLjU5NS0uNDItNS41Mi4wNDctMi41OC42MjYtNS4wNTMgMi4wMTUtNi43OTIgMy44MTItMi40ODggMi41NjQtNS4yOTIgNC45NTgtNy45OTcgNy4yNzMtMS4wODYuOTMzLTIuMjE0IDEuODkxLTMuMyAyLjg1LTQuMDgyIDMuNTk1LTguMzAzIDcuMzE0LTExLjggMTEuNjk3Qy0uMjM4IDM2LjA1NC0yLjEgNDcuOTYzIDIuNDYyIDU3LjY0YTIyLjU5NSAyMi41OTUgMCAwIDAgMi4yMzUgMy43NDVjMi4yNiAzLjA3MiA1LjU0IDUuMDQgOC40NDcgNi41NjQgMi45NyAxLjU1NCA2LjQxIDIuNDI0IDkuNTUgMi40MjQuMjM4IDAgLjQ3NiAwIC43MDgtLjAxNWEyMi40OTQgMjIuNDk0IDAgMCAwIDQuMzE1LS42MTFDMzguMTA0IDY3LjIzNCA0Ni4yIDU4LjMwOSA0OC44MzggNDYuNDUybC4xNS0uNjY5aC0uMDFjMS4wNzYtNS4xNzUgMS4zMTktMTAuNTI2IDEuNTUyLTE1LjcwNnYtLjE1NWMuMDcyLTEuNDcyLjExMy0yLjk3NC4xNi00LjQzLjEwMy0zLjU0My4yMTItNy4yMDUuNjQxLTEwLjczMy4zMDYtMi41MDctLjE3LTUuMzEtMS4yOTgtNy42ODhsLS4wMS0uMDA1Wk00MC42MTggNDguNTJjLTEuODY3IDguNDg1LTcuNjc3IDE2LjAyNy0xNi40OTEgMTguMTA1LTEuMTAyLjI1OS0yLjIyNS40Mi0zLjM2My40Ni0zLjk1Ny4xNTEtNy44MDYtMS40NjUtMTEuMDE4LTMuNjI1LTEuMzcxLS45MjgtMi42MDctMi4wNTItMy41OTUtMy4zODNhMTcuNzIxIDE3LjcyMSAwIDAgMS0xLjc1NC0yLjkxN2MtMy45MS04LjE4LTEuNjkyLTE3LjQ0MiAzLjc0LTI0LjIyMyAyLjczMS0zLjQxMyA2LjA0Ny02LjMxNCA5LjM0Mi05LjIwNSAzLjAxMS0yLjY0MiA2LjIyNC01LjE2NSA5LjAyNy04LjAyNCAxLjMzNS0xLjM2MyAzLjIyOC0yLjQxNCA1LjIxLTIuODg2IDEuNDAxLS4zMzEgMi44NTUtLjM2NyA0LjItLjAyLjUyOC4xNDUgMS4wNS4zMzEgMS41NDEuNTU0LjQ4Ny4yMzguOTUyLjUyOCAxLjM5Ny44NTUgMS4xMDcuODI5IDEuOTkyIDEuOTg5IDIuNjE4IDMuMjkuODc0IDEuODQzIDEuMjQ2IDMuOTgzIDEuMDE5IDUuODc5LS40NzEgMy45NzgtLjQyIDguMDY2LS41ODUgMTIuMDc1LS4xNzYgNC4zNzctLjM2MiA4Ljc4Ni0xLjMwMyAxMy4wNmguMDE1di4wMDVaIj48L3BhdGg+PHBhdGggZmlsbD0iI0M3RkU2MiIgZD0iTTQyLjQ5IDIzLjM4NGMuMjI4LTEuODktLjE0NC00LjAzLTEuMDE4LTUuODgtLjYyLTEuMzA1LTEuNTA1LTIuNDYtMi42MTgtMy4yOWE4Ljg1NiA4Ljg1NiAwIDAgMC0xLjM5Ni0uODU0IDkuOTM1IDkuOTM1IDAgMCAwLTEuNTQyLS41NTRjLTEuMzQtLjM1Mi0yLjc5My0uMzExLTQuMi4wMi0xLjk4Ny40NzItMy44NzUgMS41MjQtNS4yMSAyLjg4Ni0yLjc5OCAyLjg2LTYuMDEgNS4zODItOS4wMjYgOC4wMjQtMy4yOTYgMi44ODYtNi42MTIgNS43ODctOS4zNDMgOS4yMDUtNS40MzIgNi43ODEtNy42NSAxNi4wMzktMy43NCAyNC4yMjNhMTcuOTQxIDE3Ljk0MSAwIDAgMCAxLjc1NCAyLjkxN2MuOTg4IDEuMzMxIDIuMjI0IDIuNDU1IDMuNTk1IDMuMzgzIDMuMjEyIDIuMTYgNy4wNjEgMy43NzYgMTEuMDE4IDMuNjI2YTE3LjA1NyAxNy4wNTcgMCAwIDAgMy4zNjMtLjQ2MWM4LjgxNS0yLjA3OCAxNC42MTktOS42MiAxNi40OTEtMTguMTA1aC0uMDE1Yy45MzYtNC4yNzQgMS4xMjItOC42ODIgMS4zMDMtMTMuMDYuMTY2LTQuMDEuMTA5LTguMDk2LjU4NS0xMi4wNzV2LS4wMDVaTTMxLjc4OSA1MC42Yy0xLjQ0MyAzLjA2Mi0zLjgyOCA1LjQ1LTYuNzE1IDYuNzQtMS40NzQuNjU3LTIuOTg0Ljk4NC00LjQ2OS45ODQtMS40ODUgMC0yLjg0LS4zMTEtNC4xNDQtLjkyOC01LjQ2Mi0yLjU4NC03LjQ3LTkuODQyLTQuNDgtMTYuMTc4IDEuNDctMy4xMTMgNC4wNjEtNS44ODQgNy4xMDMtNy42MSAzLjI1NC0xLjg0NCA2LjQ3Mi0yLjE4IDkuMDYzLS45NTMgMS45ODIuOTM4IDMuNTAyIDIuNzYyIDQuNDAyIDUuMjc0IDEuMzcxIDMuODM0IDEuMDcxIDguODA2LS43NiAxMi42NzZ2LS4wMDVaIj48L3BhdGg+PHBhdGggZmlsbD0iIzAwMCIgZD0iTTI4LjE0NiAzMi42NTFjLTIuNTkxLTEuMjI3LTUuODEtLjg5LTkuMDYzLjk1NC0zLjA0MiAxLjcyNS01LjYzMyA0LjQ5Ni03LjEwMiA3LjYxLTIuOTkgNi4zMzUtLjk4MyAxMy41OTIgNC40OCAxNi4xNzdhOS42NiA5LjY2IDAgMCAwIDQuMTQzLjkyOGMxLjQzMyAwIDIuOTk1LS4zMjcgNC40Ny0uOTg1IDIuODg2LTEuMjg0IDUuMjctMy42NzggNi43MTQtNi43NCAxLjgzMS0zLjg2NCAyLjEyNi04Ljg0Mi43Ni0xMi42NzUtLjg5NS0yLjUxMy0yLjQyLTQuMzM2LTQuNDAyLTUuMjc0di4wMDVaIj48L3BhdGg+PC9nPjxkZWZzPjxjbGlwUGF0aCBpZD0iYSI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTAgLjU2NWgzNDN2NzVIMHoiPjwvcGF0aD48L2NsaXBQYXRoPjwvZGVmcz48L3N2Zz4g" alt="Arango">
+  <img class="brand lg-l" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzNDMiIGhlaWdodD0iNzUiIHZpZXdCb3g9IjAgMCAzNDMgNzUiIGZpbGw9Im5vbmUiIHJvbGU9ImltZyIgYXJpYS1sYWJlbD0iQXJhbmdvIj48ZyBjbGlwLXBhdGg9InVybCgjYSkiPjxwYXRoIGZpbGw9IiMwMTAxMDEiIGQ9Ik0xNDEuODY0IDM5LjIxNWgtMS41MTZsLS4wNzItLjAyMWMtMS4wMzUtLjI3NS0yLjUzNS0uNDQtMy44MTgtLjQ0LTQuNDY5IDAtOC4wNDQgMS4yNTMtMTAuNTA2IDMuNjI2LTIuNDU3IDIuMzcyLTMuODcgNS45MzYtMy44NyAxMC43MjN2OS41NjhoLTkuMDI2VjMxLjE0OWg4Ljc5OXY1Ljg4NWMyLjk0OC00LjA3NyA4LjA5LTYuODA3IDE1LjAwNy02LjgwNyAxLjU5MyAwIDMuNDI0LjIzMyA0LjU3My41MzlsLjQyOS4xMTR2OC4zNC0uMDA1Wk0yMTUuMTcgMzAuMjI3YzQuOTgyIDAgOC44MiAxLjI5NSAxMS40MDcgMy45MTEgMi41ODYgMi42MTYgMy44MzMgNi40NiAzLjgzMyAxMS4zNnYxNy4xNzNoLTguOTd2LTE2LjM3YzAtMi43OTctLjY2Ny00Ljc0LTEuOTQ1LTUuOTkzLTEuMjgzLTEuMjYtMy4yOC0xLjkzMi02LjE2Ni0xLjk2NC0zLjY0Ny0uMDI2LTYuNzgyIDEuMDg4LTkuMDAxIDMuMjEyLTIuMjE5IDIuMTE5LTMuNTggNS4zLTMuNTggOS41MjJWNjIuNjZoLTguOTdsLjA1Mi0zMS41MjJoOC43NDJ2NS4yMzJjMi45NTktMy41NTQgOC4wOTYtNi4xNTQgMTQuNjA0LTYuMTU0bC0uMDA2LjAxWk0yNTQuNTY4IDMwLjIyN2M2LjA3OCAwIDEwLjg0MiAyLjAyNSAxMy41MTIgNC41NzR2LTMuNjU3aDguOTEzdjI2LjY4M2MwIDUuNDE5LTEuNjI1IDkuNzYtNS4yNjYgMTIuNzIzLTMuNjIxIDIuOTQzLTkuMTM2IDQuNDUtMTYuNzU2IDQuNDUtNi4zOTQgMC0xMi43NTEtMS4zMzctMTcuNDUzLTMuNjk0bC4yNTMtLjUxMmgtLjU3NFY2My4yNGgxLjU4OGwuMTI5LjA3MmM0LjUwMSAyLjQ4NyAxMC4wNDEgMy44NDQgMTUuOTk1IDMuODQ0IDQuODUyIDAgOC4xMzItLjc2MSAxMC4xOTEtMi4yOTUgMi4wMTctMS40OTcgMi45NjktMy44MTIgMi45NjktNy4yMTZ2LS4yOWMtMi43ODggMy4wNjctNy41NzMgNC45MDYtMTMuNjI1IDQuOTA2LTUuODg3IDAtMTAuNjQ2LTEuNzA1LTEzLjk0Mi00LjU2NC0zLjMtMi44NjUtNS4wOTUtNi44NTktNS4wOTUtMTEuMzQ1IDAtNC40ODYgMS44NDItOC41MzcgNS4xNzMtMTEuNDU5IDMuMzI2LTIuOTE2IDguMTExLTQuNjgzIDEzLjk3Ny00LjY4M2wuMDExLjAxNlptMS42MDkgNy44OTVjLTMuNjU4IDAtNi41MjkuODQ0LTguNDc0IDIuMjc0LTEuOTI0IDEuNDE0LTIuOTY5IDMuNDE5LTIuOTY5IDUuODUzIDAgMi40MzUgMS4wMjQgNC40NDUgMi45MDIgNS44NiAxLjg5OCAxLjQyNCA0LjcxMyAyLjI2OCA4LjMwOCAyLjI2OCAzLjU5IDAgNi42NDctLjkxNyA4Ljc4OS0yLjM5MyAyLjEzNi0xLjQ3MSAzLjM0MS0zLjQ4NiAzLjM0MS01LjczNSAwLTIuMjQ4LTEuMTM4LTQuMjczLTMuMTkxLTUuNzQtMi4wNjQtMS40Ny01LjA1OS0yLjM4Ny04LjcwNi0yLjM4N1pNMzAxLjU5NSAzMC4yMjdjMTIuNDE2IDAgMjEuNTYxIDcuMDQ1IDIxLjU2MSAxNi42NTQgMCA5LjYwNS05LjA3OCAxNi43NzQtMjEuNTYxIDE2Ljc3NC0xMi40ODIgMC0yMS41MDQtNy4xMDctMjEuNTA0LTE2Ljc3NCAwLTkuNjY2IDkuMDg0LTE2LjY1NCAyMS41MDQtMTYuNjU0Wm0wIDcuODM4Yy0zLjk2NyAwLTcuMDE5Ljk3NC05LjA3MyAyLjU0My0yLjAzOCAxLjU2NS0zLjExNCAzLjc0NS0zLjExNCA2LjI3MyAwIDIuNTI4IDEuMTA3IDQuNzM1IDMuMTYxIDYuMzMgMi4wNjQgMS42MDEgNS4xMjEgMi42MDEgOS4wMjYgMi42MDEgMy45MDYgMCA2Ljk3OS0uOTc0IDkuMDU4LTIuNTY0IDIuMDctMS41OCAzLjE5Mi0zLjc4NyAzLjE5Mi02LjM2N3MtMS4wOTEtNC43MDMtMy4xNDUtNi4yNjhjLTIuMDY0LTEuNTc1LTUuMTM3LTIuNTQ4LTkuMTA1LTIuNTQ4Wk0xODQuOTQ1IDMxLjI1OGgtOC45MTN2Mi45NzhjLTIuODk3LTIuMjUzLTcuNDA4LTMuODk1LTEyLjkzOC0zLjg5NS01Ljk4IDAtMTAuOTA1IDEuODAzLTE0LjM1NSA0LjgyMy0zLjQ1NiAzLjAzLTUuMzY1IDcuMjM3LTUuMzY1IDExLjg4OCAwIDQuNjUyIDEuODYzIDguODAyIDUuMjkyIDExLjc4IDMuNDIgMi45NjkgOC4zMTkgNC43MDQgMTQuMzE0IDQuNzA0IDUuNTM1IDAgMTAuMTA4LTEuNTEzIDEzLjEwMy00LjE2bC4xOTIgMy40NzEgMS4xNDgtLjA2Mmg4LjY2NVYzMS4yNThoLTEuMTU0LjAxMVpNMTY0LjQ4IDU1LjYzNmMtNy4zNjEgMC0xMS43ODktMy40NTUtMTEuNzg5LTguNzAzIDAtNS4yNDcgNC41NDItOC43MDMgMTIuMDE3LTguNzAzczEyLjQ3NyAzLjc0NiAxMi40NzcgOC43MDNjMCA0Ljk1OC01LjM0NCA4LjcwMy0xMi43MDUgOC43MDNaIj48L3BhdGg+PHBhdGggZmlsbD0iIzM5QjU0QSIgZD0iTTM0MyA1Ny44NDhhLjA4LjA4IDAgMCAwLS4wODgtLjA1NyAxMy4xMjUgMTMuMTI1IDAgMCAxLTEyLjA3NC01LjU0MyAxMi44ODggMTIuODg4IDAgMCAxLTEuNjg2LTMuNDAzLjA4LjA4IDAgMCAwLS4wODgtLjA1N2MtLjA0MSAwLS4wNjIuMDQ3LS4wNTcuMDgzLjEyOSAxLjI5LjA1NyAyLjU3LS4xOTEgMy43OTdhMTMuMTM4IDEzLjEzOCAwIDAgMS04Ljg3MiA5Ljg4OS4wODEuMDgxIDAgMCAwLS4wNTcuMDg4Yy4wMDUuMDQxLjA0Ny4wNjIuMDg4LjA1N2ExMy4xMyAxMy4xMyAwIDAgMSAxMi4wNzQgNS41NDMgMTIuODg4IDEyLjg4OCAwIDAgMSAxLjY4NiAzLjQwMy4wODEuMDgxIDAgMCAwIC4wODguMDU3Yy4wMzYtLjAxLjA2Mi0uMDQ2LjA1Ny0uMDgyLS4xMjktMS4yOS0uMDU3LTIuNTcuMTkxLTMuNzk4YTEzLjEzOCAxMy4xMzggMCAwIDEgOC44NzItOS44ODkuMDgxLjA4MSAwIDAgMCAuMDU3LS4wODhaIj48L3BhdGg+PHBhdGggZmlsbD0iIzAxMDEwMSIgZD0iTTgzLjU5NSAyMC45MjhjMy41NS4wNTcgNi45NjkgMi4yMTIgOC44IDYuMTg1IDEuNzQzIDMuNzkzIDUuNzE2IDEyLjQyOCA5LjI0OSAyMC4xMSAxLjc2OSAzLjg0NCAzLjQyNSA3LjQ1IDQuNjQgMTAuMDk3LjYxMSAxLjMyIDEuMTA3IDIuNDAzIDEuNDU0IDMuMTU0LjE3LjM3OS4zMDUuNjY5LjM5OC44Ny4wNDcuMS4wODMuMTc3LjEwNC4yMjkuMDEuMDI2LjAyLjA0Ni4wMjUuMDU3IDAgLjAwNS4wMDYuMDEuMDA2LjAxNWwuMDUxLjExNHYxLjUwMkg5OS40MmwtLjE1LS4zNDEtNC4xNy05LjM3N0g3MS40MDhsLTQuMjIxIDkuMzgyLS4xNTYuMzM3aC04LjYzM3YtMS40OThsLjA0Ni0uMTA4czAtLjAwNi4wMDYtLjAxNmMuMDA1LS4wMS4wMS0uMDMxLjAyNS0uMDU3bC4wOTktLjIxOC4zNjctLjgzNCAxLjM0NS0zLjA0NWMxLjEzMy0yLjU2IDIuNjktNi4wNjEgNC4zOTItOS44MzMgMy4zOTMtNy41NDIgNy4zNTYtMTYuMTg4IDkuNjExLTIwLjU1NSAyLjE2Mi00LjE4NiA1Ljc0Mi02LjIyNyA5LjI5Ni02LjE3aC4wMVptLS4xNyA3Ljg1OWMtLjEzLS4wMS0uMzczLjA1Ny0uNzYuNDc2LS4zNzguNDE1LS44MDggMS4wODgtMS4zMSAyLjA2Ny0uODMyIDEuODQ1LTIuNTc2IDUuNzI0LTQuMTEyIDkuMTQ0bC0yLjAxNyA0LjQ5Yy0uMTkyLjQzLS4zNjMuODA0LS40OTcgMS4xMDRIOTEuODFhMTcyMC40NzQgMTcyMC40NzQgMCAwIDAtMi40NzgtNS42MWMtMS41Mi0zLjQ0LTMuMjQzLTcuMzI1LTQuMDY2LTkuMTM4LS40MDgtLjg5Ni0uNzc2LTEuNTQ5LTEuMTEyLTEuOTc5LS4zNDYtLjQ0LS41OS0uNTQ0LS43My0uNTU0WiI+PC9wYXRoPjxwYXRoIGZpbGw9IiMxMjc5MjAiIGQ9Ik01MC4wMjMgNi41MDFjLS44NDQtMS43OTItMi4wMjgtMy4yOS0zLjQyNS00LjMzNS0uNTk1LS40NC0xLjIxLS44MTktMS44NDEtMS4xMjVhMTIuMDI0IDEyLjAyNCAwIDAgMC0yLjAxOC0uNzI1Yy0xLjY4Ni0uNDM1LTMuNTk1LS40Mi01LjUyLjA0Ny0yLjU4LjYyNy01LjA1MyAyLjAxNS02Ljc5MiAzLjgxMi0yLjQ4OCAyLjU2NS01LjI5MiA0Ljk1OC03Ljk5NyA3LjI3My0xLjA4Ni45MzMtMi4yMTQgMS44OTEtMy4zIDIuODUtNC4wODIgMy41OTUtOC4zMDMgNy4zMTQtMTEuOCAxMS42OTdDLS4yMzggMzUuNDktMi4xIDQ3LjQgMi40NjIgNTcuMDc2YTIyLjU5NSAyMi41OTUgMCAwIDAgMi4yMzUgMy43NDZjMi4yNiAzLjA3MiA1LjU0IDUuMDQgOC40NDcgNi41NjMgMi45NyAxLjU1NCA2LjQxIDIuNDI0IDkuNTUgMi40MjQuMjM4IDAgLjQ3NiAwIC43MDgtLjAxNWEyMi41MDIgMjIuNTAyIDAgMCAwIDQuMzE1LS42MTFDMzguMTA0IDY2LjY3IDQ2LjIgNTcuNzQ1IDQ4LjgzOCA0NS44ODdsLjE1LS42NjhoLS4wMWMxLjA3Ni01LjE3NSAxLjMxOS0xMC41MjcgMS41NTItMTUuNzA3di0uMTU1Yy4wNzItMS40NzEuMTEzLTIuOTc0LjE2LTQuNDMuMTAzLTMuNTQzLjIxMi03LjIwNS42NDEtMTAuNzMzLjMwNi0yLjUwNy0uMTctNS4zMS0xLjI5OC03LjY4N2wtLjAxLS4wMDZabS05LjQwNSA0MS40NTNjLTEuODY3IDguNDg1LTcuNjc3IDE2LjAyOC0xNi40OTEgMTguMTA1LTEuMTAyLjI1OS0yLjIyNS40Mi0zLjM2My40NjEtMy45NTcuMTUtNy44MDYtMS40NjYtMTEuMDE4LTMuNjI2LTEuMzcxLS45MjctMi42MDctMi4wNTEtMy41OTUtMy4zODNhMTcuNzIxIDE3LjcyMSAwIDAgMS0xLjc1NC0yLjkxNmMtMy45MS04LjE4LTEuNjkyLTE3LjQ0MiAzLjc0LTI0LjIyMyAyLjczMS0zLjQxNCA2LjA0Ny02LjMxNSA5LjM0Mi05LjIwNiAzLjAxMS0yLjY0MiA2LjIyNC01LjE2NCA5LjAyNy04LjAyNCAxLjMzNS0xLjM2MiAzLjIyOC0yLjQxNCA1LjIxLTIuODg1IDEuNDAxLS4zMzIgMi44NTUtLjM2OCA0LjItLjAyMS41MjguMTQ1IDEuMDUuMzMyIDEuNTQxLjU1NGE5LjI1IDkuMjUgMCAwIDEgMS4zOTcuODU1YzEuMTA3LjgyOSAxLjk5MiAxLjk5IDIuNjE4IDMuMjkuODc0IDEuODQ0IDEuMjQ2IDMuOTgzIDEuMDE5IDUuODgtLjQ3MSAzLjk3Ny0uNDIgOC4wNjUtLjU4NSAxMi4wNzQtLjE3NiA0LjM3OC0uMzYyIDguNzg2LTEuMzAzIDEzLjA2aC4wMTV2LjAwNVoiPjwvcGF0aD48cGF0aCBmaWxsPSIjQzdGRTYyIiBkPSJNNDIuNDkgMjIuODJjLjIyOC0xLjg5Mi0uMTQ0LTQuMDMxLTEuMDE4LTUuODgtLjYyLTEuMzA2LTEuNTA1LTIuNDYxLTIuNjE4LTMuMjlhOC44NjMgOC44NjMgMCAwIDAtMS4zOTYtLjg1NSA5LjkxNCA5LjkxNCAwIDAgMC0xLjU0Mi0uNTU0Yy0xLjM0LS4zNTItMi43OTMtLjMxLTQuMi4wMi0xLjk4Ny40NzItMy44NzUgMS41MjQtNS4yMSAyLjg4Ni0yLjc5OCAyLjg2LTYuMDEgNS4zODItOS4wMjYgOC4wMjQtMy4yOTYgMi44ODYtNi42MTIgNS43ODctOS4zNDMgOS4yMDYtNS40MzIgNi43OC03LjY1IDE2LjAzOC0zLjc0IDI0LjIyM2ExNy45NDUgMTcuOTQ1IDAgMCAwIDEuNzU0IDIuOTE2Yy45ODggMS4zMzEgMi4yMjQgMi40NTYgMy41OTUgMy4zODMgMy4yMTIgMi4xNiA3LjA2MSAzLjc3NiAxMS4wMTggMy42MjZhMTcuMDY1IDE3LjA2NSAwIDAgMCAzLjM2My0uNDYxYzguODE1LTIuMDc3IDE0LjYxOS05LjYyIDE2LjQ5MS0xOC4xMDVoLS4wMTVjLjkzNi00LjI3NCAxLjEyMi04LjY4MiAxLjMwMy0xMy4wNi4xNjYtNC4wMDkuMTA5LTguMDk2LjU4NS0xMi4wNzV2LS4wMDVaTTMxLjc4OSA1MC4wMzVjLTEuNDQzIDMuMDYyLTMuODI4IDUuNDUtNi43MTUgNi43NC0xLjQ3NC42NTgtMi45ODQuOTg0LTQuNDY5Ljk4NC0xLjQ4NSAwLTIuODQtLjMxLTQuMTQ0LS45MjctNS40NjItMi41ODUtNy40Ny05Ljg0My00LjQ4LTE2LjE3OCAxLjQ3LTMuMTE0IDQuMDYxLTUuODg1IDcuMTAzLTcuNjEgMy4yNTQtMS44NDQgNi40NzItMi4xOCA5LjA2My0uOTUzIDEuOTgyLjkzNyAzLjUwMiAyLjc2IDQuNDAyIDUuMjczIDEuMzcxIDMuODM0IDEuMDcxIDguODA3LS43NiAxMi42NzZ2LS4wMDVaIj48L3BhdGg+PHBhdGggZmlsbD0iIzAxMDEwMSIgZD0iTTI4LjE0NiAzMi4wODdjLTIuNTkxLTEuMjI4LTUuODEtLjg5MS05LjA2My45NTMtMy4wNDIgMS43MjUtNS42MzMgNC40OTYtNy4xMDIgNy42MS0yLjk5IDYuMzM1LS45ODMgMTMuNTkzIDQuNDggMTYuMTc4YTkuNjYgOS42NiAwIDAgMCA0LjE0My45MjdjMS40MzMgMCAyLjk5NS0uMzI3IDQuNDctLjk4NCAyLjg4Ni0xLjI4NSA1LjI3LTMuNjc4IDYuNzE0LTYuNzQgMS44MzEtMy44NjQgMi4xMjYtOC44NDMuNzYtMTIuNjc2LS44OTUtMi41MTItMi40Mi00LjMzNi00LjQwMi01LjI3NHYuMDA2WiI+PC9wYXRoPjwvZz48ZGVmcz48Y2xpcFBhdGggaWQ9ImEiPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0wIDBoMzQzdjc1SDB6Ij48L3BhdGg+PC9jbGlwUGF0aD48L2RlZnM+PC9zdmc+IA==" alt="Arango">
+  <span class="app">Contextual Data Platform: AutoGraph and AutoRAG</span>
+  <span class="grow"></span>
+  <button class="btn ghost sm" type="button" id="glossBtn">Glossary</button>
+  <button class="icon-btn" id="theme" type="button" aria-label="Switch light or dark mode">
+    <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+  </button>
+</header>
+<main>
+  <nav class="spine" id="spine" aria-label="Story progress"></nav>
+  <div id="storyView">
+    <div class="stage-wrap"><div class="stage" id="stage" aria-hidden="true">
+      <div class="bx" id="ovbx"></div>
+      <div class="bx" id="threads"></div>
+      <div class="bx" id="docs"><div class="bl">Your enterprise documents and knowledge</div><div class="stacks"></div></div>
+      <div class="bx" id="ag"><div class="bl">AutoGraph <small id="agsub"></small></div></div>
+      <div class="bx" id="agent"></div>
+            <div class="bx" id="rag"><div class="bl">AutoRAG</div><div class="chips"></div><div class="rwork"><ol class="log" id="log"></ol><div class="det" id="det"></div></div></div>
+      <svg id="arrows" viewBox="0 0 1200 680" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="bx" id="endbx"></div>
+    </div></div>
+    <div class="cap">
+      <section class="capbox" id="capbox" aria-live="polite"></section>
+      <span class="where" id="where"></span>
+    </div>
+  </div>
+  <div id="glossView" hidden></div>
+</main>
+<script>
+(function () {
+  "use strict";
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const $ = (id) => document.getElementById(id);
+  const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private window */ } } };
+  const J = (o) => JSON.stringify(o, null, 2);
+  let copies = [];
+  const code = (cap, text) => { const i = copies.push(text) - 1; return `<div class="codebox"><div class="codecap"><span>${esc(cap)}</span><span class="grow"></span><button class="btn ghost sm" type="button" data-copy="${i}">Copy</button></div><pre>${esc(text)}</pre></div>`; };
+  const q = (query, extra) => code("POST /v1/graphrag-query", J(Object.assign({ query }, extra)));
+  const P = (t) => `<p class="ctext">${t}</p>`;
+
+  /* ================================================================ the questions */
+  const RUN = {
+    g: { name: "Global Search", task: "Legal is preparing a vendor risk review.", q: "What are the main risk themes across all our vendor contracts?", a: "Main risk themes: payment caps that vary by vendor, auto-renewal clauses, and liability terms that differ.", cites: [], note: "No citations: Global Search answers from community summaries." },
+    l: { name: "Local Search", task: "Procurement is checking one contract.", q: "What are the payment approval terms in our contract with Apex Chassis Parts?", a: "Payments over $40,000 require CFO approval.", cites: ["Apex contract, payment clause"] },
+    i: { name: "Instant Search", task: "A customer is waiting on the support chat.", q: "What do we offer customers when a shipment is late?", a: "Late shipments get a service credit, not a refund.", cites: ["1: Customer FAQ, late deliveries", "2: Refund policy"] },
+    d: { name: "Deep Search", task: "Invoice #4471 from Apex Chassis Parts needs a decision.", q: "Can we approve the $48,000 payment to Apex Chassis Parts?", a: "Hold. Payments over $40,000 require CFO approval, and none is recorded.", cites: ["Apex contract, payment terms", "Approvals log"] },
+    c: { name: "Custom Retriever", task: "Finance wants today's exposure.", q: "How much contracted revenue is currently in transit?", a: "$2.4M of contracted revenue is on 14 in-transit shipments.", cites: ["1 Contracts", "2 Vendor agreements", "3 Shipments graph"] },
+  };
+  const MKEYS = ["g", "l", "i", "d", "c"];
+  const TOOL = { _key: "shipments_tool_v1", tool_id: "shipments_tool_v1", tool_type: "custom_retriever", description: "Use for questions about shipments, their status and the contracts they fulfil.", config: { collection: "Shipments", search_modes: [{ type: "lexical", field: "content", weight: 0.4 }, { type: "semantic", field: "embedding", weight: 0.6 }], top_k: 5, show_citations: true, aql_config: { template: "LET nodes = @nodes\nFOR v IN nodes\n  FOR s IN 1..2 OUTBOUND v GRAPH 'shipments'\n    FILTER s.ship_status == 'in_transit'\n    LIMIT @max_results\n    RETURN s", relations_collection: "ShipmentEdges", bind_params: { max_results: 10 } } } };
+
+  /* ================================================================ the beats, in story order
+     m: search method key; op: [verb, text] lines this beat adds to the AutoRAG log */
+  const PHASES = ["Overview", "The problem", "The platform", "AutoGraph builds the Context Graph", "AutoRAG answers", "Back at Nimbus"];
+  const BEATS = [
+    { id: "ov1", ph: 0, k: "Overview", t: "From company documents to answers agents can prove", s: ["The Arango Contextual Data Platform has two parts. AutoGraph turns a company's documents into a Context Graph. AutoRAG answers questions from that graph, and its answers point to their sources.", "The goal: AI agents that act on the company's own facts, and that people can check.", "AutoGraph and AutoRAG together form AutoGraph Studio, driven from its web interface or its HTTP APIs."] },
+    { id: "ov2", ph: 0, k: "Overview", t: "How this walkthrough goes", s: ["It follows one fictional company, Nimbus Logistics, from a problem to its fix, in five parts. The right arrow plays each step; the up and down arrows add or remove detail at any point.", "Business detail adds what each step means for the company.", "Technical detail adds the services, collections and parameters; the API level adds the requests."] },
+    { id: "t1", ph: 1, k: "The problem", t: "An invoice arrives, and the agent approves it", s: ["Nimbus lets an AI agent clear vendor invoices. Apex Chassis Parts sends one for $48,000, and the agent approves it in seconds.", "Fast approvals keep vendors paid and the books moving.", "The agent sends the invoice text to an LLM and acts on the reply. Nothing from Nimbus's own documents is retrieved."] },
+    { id: "t1x", ph: 1, k: "The problem", t: "Approved, and wrong", s: ["The Apex contract says payments over $40,000 need CFO sign-off. The agent never read the contract.", "A skipped control on a $48,000 payment, invisible from the outside.", "No retrieval step means no source text in the prompt, and nothing to cite."] },
+    { id: "t2", ph: 1, k: "The problem", t: "A customer asks for a refund", s: ["On the support chat, a customer whose shipment arrived late asks for a refund. The support agent promises a full one.", "Quick, friendly answers keep customers happy."] },
+    { id: "t2x", ph: 1, k: "The problem", t: "Promised, and wrong", s: ["Nimbus's policy gives a service credit for late shipments, not a refund. The agent never read the policy either.", "Refunds the policy never offered, and a broken promise when someone corrects it."] },
+    { id: "why", ph: 1, k: "The problem", t: "Neither agent can show its work", s: ["The answers were in Nimbus's documents. Nothing connected the agents to them, so neither can point to a source.", "The real cost: nobody can tell which answers to trust, so agents can't be trusted to act."] },
+    { id: "bands", ph: 2, k: "The platform", t: "Documents, AutoGraph, AutoRAG", s: ["Three layers. Nimbus's documents at the top. AutoGraph in the middle turns them into a Context Graph. AutoRAG at the bottom answers questions from that graph, with citations. First, AutoGraph.", "The Context Graph is useful on its own; AutoRAG puts it in front of agents.", "Two ways to drive it, same result: the AutoGraph Studio web interface, or the HTTP APIs. The Importer that builds the Knowledge Graph is orchestrated for you."] },
+    { id: "load", ph: 3, k: "AutoGraph, step 1", t: "Load documents into AutoGraph", s: ["Nimbus dumps in its legal contracts, finance and procurement files, and customer FAQs, in no particular order. Nobody sorts them or prepares them first.", "No taxonomy project up front: AutoGraph finds the structure itself.", "Files are imported into categories: the label set as module at import time, here legal, finance and support."], api: P(`Files are staged per category with <code>POST /v1/import-multiple</code>; later calls name those categories.`) },
+    { id: "link", ph: 3, k: "AutoGraph, step 2", t: "Link each document to its nearest neighbors: similarity edges", s: ["AutoGraph sorts out the pile. It groups the documents by the category they were imported into, compares every document with the others in its category, and links it to the ones most like it. These links are called similarity edges. They are the first layer of the Corpus Graph.", "Relationships between documents are found from their content, not declared by anyone.", "Each document gets top_k nearest neighbors (default 7). Higher means a denser graph, more work and more cost."], api: code("POST /v1/corpus/builds", J({ categories: ["legal", "finance", "support"], strategy: { top_k: 7, cluster_threshold: 2 }, incremental: false })) },
+    { id: "cluster", ph: 3, k: "AutoGraph, step 3", t: "Cluster linked documents into knowledge domains: the Corpus Graph", s: ["Tightly linked documents form clusters, called knowledge domains. The finance set splits in two: vendor agreements and expense rules are different subjects. The documents, their links and these domains are the Corpus Graph. Each domain will become one RAG partition.", "From here on, each domain is handled on its own terms.", "Leiden community detection, inside each category. cluster_threshold 2 gives hierarchical clusters (default), 1 a flat grouping. Stored in the {project}_CorpusGraph named graph as domains. One cluster = one partition."] },
+    { id: "sample", ph: 3, k: "AutoGraph, step 4: RAG Strategizer", t: "Sample each domain and score its complexity", s: ["The RAG Strategizer reads a sample of documents from each domain and scores how complex the content is. Dense contracts full of amounts and clauses score high; short FAQs score low. The bars show those scores.", "The score is about the documents, not the questions. People see every score before anything is built.", "For each cluster the strategizer samples documents and computes a complexity score."] },
+    { id: "rank", ph: 3, k: "AutoGraph, step 5: RAG Strategizer", t: "Rank the domains and assign a RAG strategy", s: ["Domains are ranked by score. The Complexity setting decides how many get FullGraphRAG, a full knowledge graph. At Moderate, the top half: vendor agreements and legal contracts. The rest get VectorRAG: searchable chunks only.", "Complexity is the cost dial. Deep extraction goes only where it pays off.", "complexity: very_low 0%, low 25%, moderate 50%, high 75%, very_high 100% of the ranked clusters, rounded. The web interface shows FullGraphRAG as GraphRAG and the dial as the Complexity slider."], api: code("POST /v1/rag-strategizer/analyze", J({ project: "nimbus", complexity: "moderate", categories: ["legal", "finance", "support"], max_parallel_clusters: 5 })) },
+    { id: "onto", ph: 3, k: "AutoGraph, step 6: RAG Strategizer", t: "Give each FullGraphRAG partition an ontology", s: ["An ontology is the list of entity types to extract, such as Vendor, Amount or Approver. For vendor agreements, an LLM reads the samples and generates one. For legal contracts, Nimbus brings the entity types its legal team already uses.", "Use AutoGraph's suggestion, or your own vocabulary where you have one.", "Generated ontologies have 8 to 12 entity types and are stored in the rags collection. In the web interface, Override on a category sets one shared entity-type list for all its GraphRAG clusters."] },
+    { id: "review", ph: 3, k: "AutoGraph, step 7: review", t: "People review, and can override, before anything is built", s: ["Before the build, someone at Nimbus reviews every partition: its strategy and its ontology. Here they add Approval threshold to the vendor agreements ontology. They could also switch any partition between FullGraphRAG and VectorRAG.", "The automation proposes; people decide.", "Web interface: Review strategies, Edit on a cluster (switch Type, edit entity types). API: PATCH /v1/rag-strategizer/strategy/{cluster_id}. Overrides have to happen before the first build of that partition."], api: P(`<code>PATCH /v1/rag-strategizer/strategy/{cluster_id}</code> overrides the strategy type, the entity types and the image flag of one cluster, before <code>POST /v1/orchestrate</code>.`) },
+    { id: "chunks", ph: 3, k: "AutoGraph, step 8: Importer", t: "Cut every partition into vectorized chunks", s: ["The Importer builds the Knowledge Graph, starting under the Corpus Graph. Every partition's documents are cut into passages and embedded as vectors, so a passage can be found by meaning. All partitions get this layer, FullGraphRAG and VectorRAG alike.", "Every citation will point back to one of these chunks.", "One import job per partition, each with partition_id and rag_mode (full_graphrag or vector_rag). All partitions share one Chunks collection, told apart by partition_id; each document is chunked once."], api: code("POST /v1/orchestrate", J({ project: "nimbus", categories: ["legal", "finance", "support"], replicas: 3, max_retries: 3 })) },
+    { id: "ents", ph: 3, k: "AutoGraph, step 9: Importer", t: "Extract entities and relations, for FullGraphRAG only", s: ["In the FullGraphRAG partitions, an LLM uses the ontology to pull out the things the text is about, such as vendors, amounts and clauses, and links them. Each entity points back to the chunk it came from.", "VectorRAG partitions skip this step, which keeps them cheap and fast.", "Entities and Relations collections. Only entity types in the ontology are created."] },
+    { id: "coms", ph: 3, k: "AutoGraph, step 10: Importer", t: "Group entities into communities, each with a report", s: ["Related entities are grouped into communities, and each community gets a written summary: a community report.", "The reports let big-picture questions be answered without reading everything.", "Communities collection, holding the community reports."] },
+    { id: "ctx", ph: 3, k: "AutoGraph: the result", t: "The Context Graph: the Corpus Graph plus the Knowledge Graph", s: ["Read it top to bottom: the documents linked and clustered, a strategy per partition, then chunks, entities and communities. All of it together is the Context Graph.", "Nimbus now has a structured, searchable map of its knowledge. That alone can be the finish line.", "Named graphs {project}_CorpusGraph and {project}_kg. VectorRAG partitions hold Documents, Chunks and Relations; FullGraphRAG partitions add Entities and Communities."] },
+    { id: "upd_in", ph: 3, k: "AutoGraph: document updates", t: "A new document arrives and finds its neighbors", s: ["Apex sends a contract amendment. It follows the same path as every other document: AutoGraph links it to its nearest neighbors, and it joins the vendor agreements domain.", "Knowledge stays current as documents change, without a rebuild.", "Incremental graph updates change the corpus graph and the knowledge graph only for the documents that changed. The corpus build and the RAG Strategizer do not run again."], api: P(`<code>POST /v1/graph/insert</code> adds a document to an existing category. Request bodies are in the Incremental Graph Updates API reference. These operations are API-only in 4.1.x.`) },
+    { id: "upd_kg", ph: 3, k: "AutoGraph: document updates", t: "Only the new document is imported", s: ["The amendment takes the strategy of the domain it joined. Its chunks and its entities are added; nothing else is rebuilt.", "Small changes cost little and land fast."] },
+    { id: "upd_rep", ph: 3, k: "AutoGraph: document updates", t: "Documents can be replaced or removed", s: ["Nimbus revises its expense policy. The old version's chunks are removed and the new version's chunks take their place.", "", "POST /v1/graph/update replaces a document; POST /v1/graph/delete removes one."] },
+    { id: "drift", ph: 3, k: "AutoGraph: document updates", t: "Communities can drift as content changes", s: ["Changes add and remove entities, but communities stay as they were. AutoGraph tracks how much of each partition has changed. When it passes 25%, the partition is flagged for reclustering.", "A clear signal for when a deeper refresh is worth the cost.", "divergence_score = max(gross_churn_score, multi_batch_score); needs_reclustering when it exceeds divergence_threshold (0.25). VectorRAG partitions have no communities, so they are never flagged."] },
+    { id: "reorg", ph: 3, k: "AutoGraph: document updates", t: "Reorganize the flagged partition", s: ["When Nimbus asks, the flagged partition's communities are rebuilt around the current entities, and its change count starts again at zero.", "", "POST /v1/graph/recluster reorganizes partitions; it only runs when you ask for it."] },
+    { id: "shrink", ph: 4, k: "AutoRAG", t: "An operational agent asks the Context Graph", s: ["AutoGraph's work is done. Now Nimbus's operational agent sends questions to AutoRAG, which searches the Context Graph and returns answers with citations. Five questions follow, one per search method.", "One Context Graph serves every agent and application Nimbus connects.", "Agents call the query API. The request names a method with query_type, or lets the service pick with mode: INSTANT or DEEP_SEARCH."] },
+
+    { id: "g_ask", ph: 4, k: "AutoRAG: Global Search", m: "g", op: ["RECEIVE", "the agent's question"], t: "The agent gets a task, and asks AutoRAG", s: ["Legal is preparing a vendor risk review. The agent asks AutoRAG for the main risk themes across all vendor contracts.", "Medium latency. Built for themes and patterns across everything."], api: q(RUN.g.q, { query_type: 1, level: 2 }) },
+    { id: "g_sel", ph: 4, k: "AutoRAG: Global Search", m: "g", op: ["SELECT", "Global Search, as the request asks"], t: "Select the search method: Global Search", s: ["The request asks for Global Search: the right method for big-picture questions.", "", "query_type 1 (GLOBAL)."] },
+    { id: "g_read", ph: 4, k: "AutoRAG: Global Search", m: "g", op: ["READ", "every community report, in parallel"], t: "Read every community report", s: ["Global Search reads only the bottom layer of the Knowledge Graph: the community reports, all at the same time.", "It never walks the whole graph; the reports already summarize it.", "level picks the community tier: 1 top-level, 2 second-level (default)."] },
+    { id: "g_score", ph: 4, k: "AutoRAG: Global Search", m: "g", op: ["SCORE", "each report's points for relevance"], t: "Score the points (the map stage)", s: ["Each report yields a few points, and each point gets a relevance score.", "", "Map stage: processes community reports in parallel, producing intermediate responses with rated points."] },
+    { id: "g_red", ph: 4, k: "AutoRAG: Global Search", m: "g", op: ["REDUCE", "keep the strongest points, combine them"], t: "Keep the strongest (the reduce stage)", s: ["Weak points are dropped; the strongest are combined into one answer.", "", "Reduce stage: aggregates the highest-rated points into the final response."] },
+    { id: "g_ret", ph: 4, k: "AutoRAG: Global Search", m: "g", op: ["RETURN", "the answer to the agent, without citations"], t: "Return the answer to the agent", s: ["The agent gets a big-picture summary. It has no citations: Global Search answers from community summaries, not from passages it can point to.", "Use it for orientation and themes; use the other methods when an answer has to be proven.", "Citations are always disabled for GLOBAL queries, whatever show_citations says. The other methods cite inline as [X], each mapped to a source document's citable_url, set at import time."] },
+
+    { id: "l_ask", ph: 4, k: "AutoRAG: Local Search", m: "l", op: ["RECEIVE", "the agent's question"], t: "A question about one specific thing", s: ["Procurement is checking one contract. The agent asks for the payment approval terms in the Apex Chassis Parts contract.", "Low latency, very precise."], api: q(RUN.l.q, { query_type: 2, use_llm_planner: false }) },
+    { id: "l_sel", ph: 4, k: "AutoRAG: Local Search", m: "l", op: ["SELECT", "Local Search, as the request asks"], t: "Select the search method: Local Search", s: ["The request asks for Local Search: the right method for questions about specific things.", "", "query_type 2 (LOCAL) with use_llm_planner false. Left out, use_llm_planner defaults to true, which is Deep Search."] },
+    { id: "l_id", ph: 4, k: "AutoRAG: Local Search", m: "l", op: ["IDENTIFY", "the entities the question is about"], t: "Identify the entities", s: ["It finds the entities the question names: Apex Chassis Parts, the approval threshold, CFO sign-off.", "", "Entity identification."] },
+    { id: "l_gath", ph: 4, k: "AutoRAG: Local Search", m: "l", op: ["GATHER", "their chunks, relations, descriptions, community"], t: "Gather what is around them", s: ["From those entities it reaches up to their source chunks and down to the summary of their community, following only the strongest relations.", "Weak links are left out, which keeps the answer focused.", "Context gathering: related chunks, connected entities and strongest relationships, entity descriptions and attributes, community context."] },
+    { id: "l_rank", ph: 4, k: "AutoRAG: Local Search", m: "l", op: ["RANK", "what was gathered; answer from the best"], t: "Rank and answer", s: ["It ranks everything it gathered and writes the answer from the most relevant pieces.", "", "Prioritized response."] },
+    { id: "l_ret", ph: 4, k: "AutoRAG: Local Search", m: "l", op: ["RETURN", "the answer and its citation to the agent"], t: "Return the answer to the agent", s: ["The agent gets the clause it needs, with its source.", "Local Search needs entities: FullGraphRAG partitions only."] },
+
+    { id: "i_ask", ph: 4, k: "AutoRAG: Instant Search", m: "i", op: ["RECEIVE", "the agent's question"], t: "A customer is waiting", s: ["The agent needs a fast answer about late shipments, and the customer FAQs are a VectorRAG partition.", "Low latency, streamed as it is written."], api: q(RUN.i.q, { query_type: 3 }) },
+    { id: "i_sel", ph: 4, k: "AutoRAG: Instant Search", m: "i", op: ["SELECT", "Instant Search, as the request asks"], t: "Select the search method: Instant Search", s: ["The request asks for Instant Search: fast answers with references, and the method for VectorRAG partitions.", "", "query_type 3 (UNIFIED); the API calls it Unified Search. mode INSTANT does the same."] },
+    { id: "i_srch", ph: 4, k: "AutoRAG: Instant Search", m: "i", op: [["SEARCH", "chunks by meaning, in every partition"], ["SEARCH", "entities, in parallel"]], t: "Search chunks and entities at once", s: ["Two searches run in parallel: chunks by meaning across every partition, including the VectorRAG FAQs, and matching entities in the FullGraphRAG partitions. Each matched entity leads back to the chunks, and the documents, it came from.", "", "Chunk search: semantic search with vector embeddings. Entity search: relevant entities and their relationships. Document selection then combines both into the most relevant documents."] },
+    { id: "i_doc", ph: 4, k: "AutoRAG: Instant Search", m: "i", op: ["SELECT", "the most relevant documents from both"], t: "Combine and rank", s: ["Results from both searches are combined and ranked; only the most relevant documents go to the LLM.", "", "Document selection."] },
+    { id: "i_ret", ph: 4, k: "AutoRAG: Instant Search", m: "i", op: ["STREAM", "the answer to the agent, with references"], t: "Stream the answer back", s: ["The answer streams to the agent with clickable references. On a VectorRAG partition, the chunk search alone carries it.", "A single pass: no planning, no steps that build on each other.", "Note: the search methods page lists Unified as supported on VectorRAG, but the RAG Strategizer reference says VectorRAG partitions cannot serve UNIFIED. Confirm before relying on it."] },
+
+    { id: "d_ask", ph: 4, k: "AutoRAG: Deep Search", m: "d", op: ["RECEIVE", "the agent's question"], t: "The $48,000 invoice, again", s: ["Invoice #4471 from the start comes back. Deciding it takes several facts, in order.", "Slower, and the most thorough."], api: q(RUN.d.q, { query_type: 2, use_llm_planner: true }) },
+    { id: "d_sel", ph: 4, k: "AutoRAG: Deep Search", m: "d", op: ["SELECT", "Deep Search, as the request asks"], t: "Select the search method: Deep Search", s: ["The request asks for a thorough answer, so AutoRAG runs Deep Search, with Local Search for each step.", "", "Standard Deep Search: query_type 2 with use_llm_planner true. mode DEEP_SEARCH does the same when there are no Custom Retriever tools."] },
+    { id: "d_glob", ph: 4, k: "AutoRAG: Deep Search", m: "d", op: ["READ", "community reports, for global context"], t: "Read the community reports for orientation", s: ["An LLM planner first skims the community reports, so it knows what kinds of data exist.", "", "Runs a Global Search over the community reports."] },
+    { id: "d_plan", ph: 4, k: "AutoRAG: Deep Search", m: "d", op: ["PLAN", "three steps, with blanks to fill"], t: "Plan the steps", s: ["The planner breaks the question into steps. Each has a query template whose blanks are filled from earlier answers.", "", "Each step has a description, a query template, and the information it expects to find."] },
+    { id: "d_a", ph: 4, k: "AutoRAG: Deep Search", m: "d", op: ["RUN", "step A as a Local Search; check: continue"], t: "Run step A", s: ["Step A finds the payment cap: $40,000, with CFO sign-off above it. A completion check asks whether the question is solved. Not yet.", "", "A completion check after each step decides whether to continue."] },
+    { id: "d_b", ph: 4, k: "AutoRAG: Deep Search", m: "d", op: ["RUN", "step B, blank filled from A; check: continue"], t: "Run step B", s: ["Step A's answer fills step B's blank: does the $40,000 cap need extra approval for $48,000? Yes: CFO approval."] },
+    { id: "d_c", ph: 4, k: "AutoRAG: Deep Search", m: "d", op: ["RUN", "step C; check: solved"], t: "Run step C, and stop", s: ["Has the CFO approved this invoice? No approval is recorded. The check says solved, so the planner stops."] },
+    { id: "d_syn", ph: 4, k: "AutoRAG: Deep Search", m: "d", op: ["MERGE", "citations from every step, de-duplicated"], t: "Merge the citations", s: ["The answers and citations from all three steps are merged into one.", "", "Standard Deep Search needs entities: FullGraphRAG partitions only, with no fallback to chunk search."] },
+    { id: "d_ret", ph: 4, k: "AutoRAG: Deep Search", m: "d", op: ["RETURN", "the answer and its citations to the agent"], t: "Return the answer to the agent", s: ["The agent holds the payment: the right call the first agent missed."] },
+
+    { id: "c_ask", ph: 4, k: "AutoRAG: Custom Retriever", m: "c", op: ["RECEIVE", "the agent's question"], t: "A question that crosses documents and live data", s: ["Finance asks how much contracted revenue is in transit right now. The answer needs contract values from the documents and live shipment status from a graph Nimbus already keeps in ArangoDB.", "Your own data and your own logic, alongside AutoGraph's."], api: q(RUN.c.q, { query_type: 4, custom_tools: ["contracts_tool_v1", "shipments_tool_v1"] }) },
+    { id: "c_sel", ph: 4, k: "AutoRAG: Custom Retriever", m: "c", op: ["SELECT", "Custom Retriever, as the request asks"], t: "Select the search method: Custom Retriever", s: ["The request names two tools Nimbus wrote, so AutoRAG runs the Custom Retriever.", "", "query_type 4 (CUSTOM) with custom_tools."] },
+    { id: "c_load", ph: 4, k: "AutoRAG: Custom Retriever", m: "c", op: ["LOAD", "the contracts tool and the shipments tool"], t: "Load the tools", s: ["The contracts tool reads the legal contracts and vendor agreements partitions that AutoGraph built. The shipments tool reads the Shipments graph Nimbus already had. Both run at the same time.", "Because tools are described in plain language, Deep Search can pick them on its own: Custom Deep Search.", "Tools live in the Tools collection with tool_type custom_retriever. A tool can target any collection in the same database."], api: code("A tool in the Tools collection (names invented for Nimbus)", J(TOOL)) },
+    { id: "c_s1", ph: 4, k: "AutoRAG: Custom Retriever", m: "c", op: ["FIND", "contracts and their values, by keyword and meaning"], t: "Stage 1: find starting points", s: ["The contracts tool finds the customer contracts and their values in the Context Graph. Those contracts are the starting points for the shipments tool.", "", "Lexical: full-text BM25. Semantic: vector similarity. Hybrid: both, fused with weighted RRF."] },
+    { id: "c_s2", ph: 4, k: "AutoRAG: Custom Retriever", m: "c", op: ["FOLLOW", "contract to order to shipment; in transit only"], t: "Stage 2: follow the graph route, filter by status", s: ["The shipments tool walks from each contract to its orders and shipments, and keeps only shipments whose status is in transit.", "", "An AQL template expands from the @nodes bind variable with FILTER s.ship_status == 'in_transit'. If it fails or returns nothing, the tool falls back to the starting documents."] },
+    { id: "c_s3", ph: 4, k: "AutoRAG: Custom Retriever", m: "c", op: ["CITE", "de-duplicate and number both tools' results"], t: "Stage 3: cite", s: ["Results are de-duplicated and numbered, and both tools' citations are renumbered so they never clash."] },
+    { id: "c_ret", ph: 4, k: "AutoRAG: Custom Retriever", m: "c", op: ["RETURN", "the answer and its citations to the agent"], t: "One answer from documents and live data", s: ["Documents through AutoGraph plus a graph Nimbus already had in ArangoDB: the agent gets one answer, citing customer contracts, vendor agreements and the Shipments graph.", "Context the business can act on today.", "Custom Deep Search (query_type 4 with use_llm_planner true) also works on VectorRAG partitions when its tools search chunks."] },
+    { id: "fixed", ph: 5, k: "Back at Nimbus", t: "The same two moments, now right", s: ["The invoice and the refund request come in again. This time each agent answers from Nimbus's own documents, and shows where the answer came from.", "Agents can be allowed to act, because anyone can check their work."] },
+    { id: "end", ph: 5, k: "Back at Nimbus", t: "Accurate. Cited. Trusted.", s: ["AutoGraph turns documents into a Context Graph. AutoRAG answers from it, and its answers can be traced to their sources."] },
+  ];
+  const IX = {}; BEATS.forEach((b, i) => { IX[b.id] = i; });
+
+  /* ================================================================ the AutoGraph picture, top to bottom */
+  const CX = [258, 496, 734, 972], HW = 110, X0 = CX.map((c) => c - HW);
+  const DOM = [
+    { n: "Legal contracts", full: 1, score: 0.78, rank: 2, onto: [9, "your own"] },
+    { n: "Vendor agreements", full: 1, score: 0.86, rank: 1, onto: [10, "generated"] },
+    { n: "Expense rules", full: 0, score: 0.41, rank: 3 },
+    { n: "Customer FAQs", full: 0, score: 0.22, rank: 4 },
+  ];
+  const ENTS = [["Party", "Delivery terms", "Service credit", "Liability cap", "Clause", "Term", ""], ["Apex Chassis Parts", "Approval threshold", "CFO sign-off", "Invoice", "Renewal date", "Auto-renewal", "Amendment 2026"]];
+  const DOCS = [];
+  for (let k = 0; k < 8; k++) DOCS.push({ cat: 0, dom: 0 });
+  for (let k = 0; k < 14; k++) DOCS.push({ cat: 1, dom: k % 2 ? 2 : 1 });
+  for (let k = 0; k < 8; k++) DOCS.push({ cat: 2, dom: 3 });
+  const CATX = [250, 617, 985], PER = [4, 7, 4];
+  let sd = 5; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  DOCS.forEach((d, i) => {
+    const k = DOCS.slice(0, i).filter((o) => o.cat === d.cat).length, per = PER[d.cat];
+    d.in = [CATX[d.cat] + ((k % per) - (per - 1) / 2) * 44, 55 + Math.floor(k / per) * 60];
+    d.ln = [d.in[0] + (rnd() - 0.5) * 22, d.in[1] + (rnd() - 0.5) * 16];
+    const a = rnd() * Math.PI * 2, r = 0.3 + rnd() * 0.62;
+    d.cl = [CX[d.dom] + Math.cos(a) * 76 * r, 216 + Math.sin(a) * 38 * r];
+    d.samp = 0;
+    const pr = (k) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
+    d.pile = [360 + pr(i) * 500, 50 + pr(i + 50) * 80, (pr(i + 99) - 0.5) * 60];
+  });
+  [0, 1, 2, 3].forEach((dm) => DOCS.filter((d) => d.dom === dm).slice(0, 2).forEach((d) => { d.samp = 1; }));
+  const chunkPos = (c, k) => [X0[c] + 14 + (k % 6) * 36, 414 + Math.floor(k / 6) * 22];
+  const entPos = (c, k) => [X0[c] + 26 + k * 30, 478 + (k % 3) * 16];
+  const comPos = (c, k) => [CX[c] + (k ? 56 : -56), 556];
+  const REL = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [0, 2], [1, 3]];
+  const NEWD = { in: [495, 80], cl: [520, 236] };
+
+  function agSvg() {
+    let s = `<svg class="full" viewBox="0 0 1160 640" preserveAspectRatio="xMidYMid meet" id="agsvg">`;
+    const lab = (id, y, lines) => `<g class="x" id="${id}">${lines.map((l, i) => `<text x="8" y="${y + i * 24}" class="t b lab">${l}</text>`).join("")}</g>`;
+    s += lab("lb-docs", 92, ["Documents"]) + lab("lb-corpus", 222, ["Corpus Graph"]) + lab("lb-cx", 305, ["Complexity"]) + lab("lb-strat", 334, ["RAG strategy"]) + lab("lb-onto", 380, ["Ontology"]) + lab("lb-chunks", 434, ["Chunks"]) + lab("lb-ents", 486, ["Entities and", "relations"]) + lab("lb-coms", 562, ["Communities"]);
+    // the right-hand brackets
+    s += `<g class="x" id="kgbr"><path d="M1088 402h8v180h-8" fill="none" class="d-teal" stroke-width="2.5"/><text transform="translate(1116 492) rotate(-90)" class="t c b" style="font-size:22px">Knowledge Graph</text></g>`;
+    s += `<g class="x" id="cgbr"><path d="M1128 152h6v430h-6" fill="none" class="d-teal" stroke-width="2.5"/><text transform="translate(1154 367) rotate(-90)" class="t c b" style="font-size:22px">Context Graph</text></g>`;
+    // floor highlights and outlines
+    s += `<rect id="gl-gnd" class="glow" x="140" y="402" width="942" height="54" rx="4"/><rect id="gl-mid" class="glow" x="140" y="460" width="466" height="64" rx="4"/><rect id="gl-top" class="glow" x="140" y="528" width="466" height="58" rx="4"/>`;
+    s += `<g class="x late" id="fl-gnd"><rect x="140" y="402" width="942" height="54" rx="6" fill="none" class="d-ink" stroke-width="2"/></g>`;
+    s += `<g class="x late" id="fl-mid"><rect x="140" y="460" width="466" height="64" rx="6" fill="none" class="d-ink" stroke-width="2"/></g>`;
+    s += `<g class="x late" id="fl-top"><rect x="140" y="528" width="466" height="58" rx="6" fill="none" class="d-ink" stroke-width="2"/></g>`;
+    s += `<g class="x" id="vec-note"><text x="853" y="512" class="t c m s">VectorRAG partitions:</text><text x="853" y="540" class="t c m s">no entities, no communities</text></g>`;
+    // the Corpus Graph group (greys out once the Importer starts)
+    s += `<g id="corpusG" style="transition:opacity 600ms">`;
+    DOM.forEach((d, c) => {
+      s += `<ellipse class="x d-teal" id="cl-${c}" cx="${CX[c]}" cy="216" rx="104" ry="52" fill="none" stroke-width="2" stroke-dasharray="7 6"/>`;
+      s += `<g class="x" id="dn-${c}"><text x="${CX[c]}" y="158" class="t c b" style="font-size:20px">${d.n}</text></g>`;
+    });
+    const e1 = [], e2 = [];
+    DOCS.forEach((a, i) => DOCS.forEach((b, j) => {
+      if (j <= i) return;
+      if (a.cat === b.cat && Math.hypot(a.in[0] - b.in[0], a.in[1] - b.in[1]) < 64) e1.push([i, j]);
+      if (a.dom === b.dom && Math.hypot(a.cl[0] - b.cl[0], a.cl[1] - b.cl[1]) < 56) e2.push([i, j]);
+    }));
+    const lines = (arr, key) => arr.map(([i, j]) => `<line x1="${DOCS[i][key][0].toFixed(0)}" y1="${DOCS[i][key][1].toFixed(0)}" x2="${DOCS[j][key][0].toFixed(0)}" y2="${DOCS[j][key][1].toFixed(0)}" class="d-mut" stroke-width="1.5"/>`).join("");
+    s += `<g class="x" id="edges1" style="transition-delay:900ms">${lines(e1, "in")}</g><g class="x late" id="edges2">${lines(e2, "cl")}</g>`;
+    s += `<g class="x" id="newedges"><line x1="${NEWD.in[0]}" y1="${NEWD.in[1]}" x2="${CX[1] - 40}" y2="200" class="lnk"/><line x1="${NEWD.in[0]}" y1="${NEWD.in[1]}" x2="${CX[1] + 30}" y2="206" class="lnk"/><line x1="${NEWD.in[0]}" y1="${NEWD.in[1]}" x2="${CX[1]}" y2="232" class="lnk"/></g>`;
+    DOCS.forEach((d, i) => {
+      const shape = d.cat === 0 ? `<rect x="-7" y="-7" width="14" height="14" rx="3" class="f-ink"/>` : d.cat === 2 ? `<circle r="8" class="f-teal"/>` : `<path d="M0 -9L9 0L0 9L-9 0Z" class="f-bg s-hl" stroke-width="3"/>`;
+      s += `<g class="mv" id="dt-${i}" style="transform:translate(${d.ln[0]}px,${d.ln[1]}px);opacity:0">${shape}<circle class="x" id="sp-${i}" r="15" fill="none" class="s-hl" stroke-width="3"/></g>`;
+    });
+    s += `<g class="mv" id="newdot" style="transform:translate(${NEWD.in[0]}px,${NEWD.in[1]}px);opacity:0"><path d="M0 -11L11 0L0 11L-11 0Z" class="f-hlx"/></g>`;
+    s += `</g>`;
+    s = s.replace(/<circle class="x" id="sp-(\d+)" r="15" fill="none" class="s-hl"/g, '<circle class="x s-hl" id="sp-$1" r="15" fill="none"');
+    // strategy row
+    DOM.forEach((d, c) => {
+      s += `<g class="x" id="sc-${c}"><rect x="${CX[c] - 75}" y="294" width="150" height="10" rx="5" class="f-card d-mut" stroke-width="1"/><rect id="scf-${c}" class="f-teal" x="${CX[c] - 75}" y="294" width="0" height="10" rx="5" style="transition:width 900ms ease-out 300ms"/></g>`;
+      s += `<g class="x" id="rk-${c}"><circle cx="${CX[c] + 94}" cy="299" r="14" class="f-ink"/><text x="${CX[c] + 94}" y="306" class="t c wb s">${d.rank}</text></g>`;
+      s += `<g class="x late" id="ch-s-${c}"><rect x="${CX[c] - 86}" y="312" width="172" height="30" rx="15" class="${d.full ? "f-teal" : "f-card d-mut"}" stroke-width="1.5"/><text x="${CX[c]}" y="334" class="t c s ${d.full ? "w" : ""}">${d.full ? "FullGraphRAG" : "VectorRAG"}</text></g>`;
+      if (d.full) {
+        s += `<g class="x" id="on-${c}"><text x="${CX[c]}" y="368" class="t c s">${d.onto[0]} entity types</text><text x="${CX[c]}" y="392" class="t c s h">${d.onto[1]}</text></g>`;
+        if (c === 1) s += `<g class="x" id="on-ed"><rect x="${CX[c] - 100}" y="352" width="200" height="46" rx="6" class="f-hl s-hl" stroke-width="2"/><text x="${CX[c]}" y="371" class="t c s">11 entity types</text><text x="${CX[c]}" y="393" class="t c s h">edited by Nimbus</text></g>`;
+      } else s += `<g class="x" id="on-${c}"><text x="${CX[c]}" y="368" class="t c s m">none needed</text></g>`;
+    });
+    s += `<g class="x" id="drift"><rect x="${CX[1] - 100}" y="350" width="200" height="48" rx="6" class="f-hl s-hl" stroke-width="2"/><text x="${CX[1]}" y="370" class="t c s">Changed: 28%</text><text x="${CX[1]}" y="393" class="t c s h">needs reclustering</text></g>`;
+    s += `<g class="x" id="drift0"><rect x="${CX[1] - 100}" y="350" width="200" height="48" rx="6" class="f-bg d-mut" stroke-width="1.5"/><text x="${CX[1]}" y="370" class="t c s">Changed: 0%</text><text x="${CX[1]}" y="393" class="t c s m">reorganized</text></g>`;
+    // arrows from the Corpus Graph down into the Knowledge Graph
+    s += `<g class="x" id="downs">${X0.map((x) => `<path d="M${x + 216} 270V398" class="d-teal" stroke-width="2" stroke-dasharray="5 5" fill="none"/>`).join("")}</g>`;
+    // relations, links, entities, communities
+    [0, 1].forEach((c) => {
+      s += `<g class="x late" id="rels-${c}">${REL.map(([a, b], k) => { const p = entPos(c, a), r = entPos(c, b); return `<line id="rl-${c}-${k}" class="rel" x1="${p[0]}" y1="${p[1]}" x2="${r[0]}" y2="${r[1]}"/>`; }).join("")}</g>`;
+      s += [0, 1, 2, 3, 4, 5].map((k) => { const p = entPos(c, k), r = chunkPos(c, k); return `<line class="lnk x" id="el-${c}-${k}" x1="${p[0]}" y1="${p[1]}" x2="${r[0] + 10}" y2="${r[1] + 6}"/>`; }).join("");
+      s += `<g class="x" id="cl-l-${c}">${[0, 1, 2, 3, 4, 5].map((k) => { const p = entPos(c, k), r = comPos(c, k < 3 ? 0 : 1); return `<line class="lnk" x1="${p[0]}" y1="${p[1]}" x2="${r[0]}" y2="${r[1] - 22}"/>`; }).join("")}</g>`;
+      for (let k = 0; k < 7; k++) { if (!ENTS[c][k]) continue; const p = entPos(c, k); s += `<circle id="en-${c}-${k}" class="en x late" cx="${p[0]}" cy="${p[1]}" r="8"/>`; }
+      for (let k = 0; k < 2; k++) { const p = comPos(c, k); s += `<g class="x late" id="cg-${c}-${k}"><ellipse id="co-${c}-${k}" class="co" cx="${p[0]}" cy="${p[1]}" rx="50" ry="22"/><rect x="${p[0] - 13}" y="${p[1] - 10}" width="26" height="20" rx="3" class="f-bg d-ink" stroke-width="1.5"/><path d="M${p[0] - 8} ${p[1] - 4}h16M${p[0] - 8} ${p[1] + 1}h12M${p[0] - 8} ${p[1] + 6}h14" class="d-mut" stroke-width="1.5"/></g>`; }
+    });
+    s += `<line id="rl-amend" class="rel x" x1="${entPos(1, 5)[0]}" y1="${entPos(1, 5)[1]}" x2="${entPos(1, 6)[0]}" y2="${entPos(1, 6)[1]}"/>`;
+    for (let c = 0; c < 4; c++) for (let k = 0; k < 12; k++) { const p = chunkPos(c, k); s += `<rect id="ch-${c}-${k}" class="ch x late" x="${p[0]}" y="${p[1]}" width="20" height="12" rx="2"/>`; }
+    // documents falling from the Corpus Graph into chunks
+    DOCS.forEach((d, i) => { const j2 = DOCS.slice(0, i).filter((o) => o.dom === d.dom).length, t = chunkPos(d.dom, j2 % 10); const shape = d.cat === 0 ? `<rect x="-7" y="-7" width="14" height="14" rx="3" class="f-ink"/>` : d.cat === 2 ? `<circle r="8" class="f-teal"/>` : `<path d="M0 -9L9 0L0 9L-9 0Z" class="f-bg s-hl" stroke-width="3"/>`;
+      s += `<g class="fall" id="fl-${i}" style="--x0:${d.cl[0].toFixed(0)}px;--y0:${d.cl[1].toFixed(0)}px;--x1:${(t[0] + 10).toFixed(0)}px;--y1:${(t[1] + 6).toFixed(0)}px;--dl:${(j2 * 70)}ms">${shape}</g>`; });
+    // documents as sheets
+    DOCS.forEach((d, i) => { s += `<g class="mv" id="sh-${i}" style="transform:translate(${d.in[0]}px,-160px);opacity:0"><path d="M-14 -18H6L14 -10V18H-14Z" class="f-bg d-ink" stroke-width="1.8"/><path d="M-8 -8H6M-8 -1H8M-8 6H4" class="d-mut" stroke-width="1.5"/></g>`; });
+    s += `<g class="mv" id="newsheet" style="transform:translate(${NEWD.in[0]}px,-160px);opacity:0"><path d="M-14 -18H6L14 -10V18H-14Z" class="f-hl s-hl" stroke-width="2.5"/><path d="M-8 -8H6M-8 -1H8M-8 6H4" class="d-mut" stroke-width="1.5"/></g>`;
+    s += `<g class="x" id="newlab"><text x="${NEWD.in[0] + 30}" y="${NEWD.in[1] + 8}" class="t s h">Apex contract amendment</text></g>`;
+    // the person who reviews the strategies
+    s += `<g class="x" id="reviewer"><circle cx="376" cy="356" r="9" class="f-bg d-ink" stroke-width="2"/><path d="M362 382c1-10 6-14 14-14s13 4 14 14" class="f-teal d-ink" stroke-width="2"/></g>`;
+    // partition brackets
+    s += `<g class="x" id="brackets"><path d="M144 594v8h458v-8M628 594v8h450v-8" fill="none" class="d-teal" stroke-width="2.5"/><text x="373" y="628" class="t c b">FullGraphRAG partitions</text><text x="853" y="628" class="t c b">VectorRAG partitions</text></g>`;
+    return s + `</svg>`;
+  }
+
+  /* ================================================================ static boxes */
+  const face = (kind) => kind === "bot"
+    ? `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 9V4" class="d-ink" stroke-width="2"/><circle cx="18" cy="4" r="2.6" class="f-teal"/><rect x="7" y="9" width="22" height="17" rx="5" class="f-soft d-ink" stroke-width="2"/><rect x="11" y="14" width="14" height="5" rx="2.5" class="f-teal"/><path d="M12 31h12" class="d-ink" stroke-width="2" stroke-linecap="round"/></svg>`
+    : kind === "co" ? `<svg viewBox="0 0 36 36" aria-hidden="true"><rect x="5" y="9" width="26" height="22" rx="3" class="f-soft d-ink" stroke-width="2"/><path d="M5 16h26M13 9V5h10v4" class="d-ink" stroke-width="2" fill="none"/></svg>`
+      : `<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="12" r="7" class="f-bg d-ink" stroke-width="2"/><path d="M5 34c1-8 6-12 13-12s12 4 13 12" class="f-teal d-ink" stroke-width="2"/></svg>`;
+  const msg = (id, kind, who, body, cls, delay) => `<div class="msg" id="${id}" style="transition-delay:${delay || 0}ms"><div class="from">${face(kind)}${who}</div><div class="say ${cls || ""}">${body}</div></div>`;
+  const citesH = (a) => `<div class="cites">${a.map((c) => `<span class="chip cite">${esc(c)}</span>`).join("")}</div>`;
+  function threadsHtml() {
+    return `<div class="head"><div class="hv" id="hv1"><p class="co-lead"><b>Meet Nimbus Logistics,</b> a fictional high-tech logistics company. It runs automated warehouses and a real-time fleet-tracking platform, and it uses AI agents to clear vendor invoices, answer customers and plan operations.</p>
+        <h3 class="pb">The problem<small>its agents act fast, but they have never read Nimbus's own contracts and policies</small></h3></div>
+        <div class="hv" id="hv2"><p class="co-lead"><b>Nimbus Logistics,</b> with the Arango Contextual Data Platform connected.</p><h3 class="pb">The fix<small>the same two moments, answered from Nimbus's own documents</small></h3></div></div>
+      <div class="cols">
+      <div class="col"><h4>Accounts payable</h4>
+        <div class="set" id="setA1">${msg("a1", "co", "Apex Chassis Parts", "Invoice #4471: $48,000 for chassis parts.", "")}${msg("a2", "bot", "AP agent", "Approved. Payment scheduled.", "", 700)}
+          <div class="msg" id="a3"><span class="stamp">Incorrect</span><p class="why">The Apex contract requires CFO sign-off above $40,000. There was none.</p></div></div>
+        <div class="set" id="setA2">${msg("f1", "co", "Apex Chassis Parts", "Invoice #4471: $48,000 for chassis parts.", "")}${msg("f2", "bot", "AP agent", `Hold. Payments over $40,000 need CFO sign-off, and none is recorded.${citesH(["Apex contract, payment terms", "Approvals log"])}`, "ok", 700)}
+          <div class="msg" id="f3" style="transition-delay:1400ms"><span class="stamp good">Correct</span></div></div></div>
+      <div class="col"><h4>Customer support chat</h4>
+        <div class="set" id="setB1">${msg("b1", "person", "Customer", "My shipment was late. Can I get a refund?", "")}${msg("b2", "bot", "Support agent", "Yes, we will issue you a full refund.", "", 700)}
+          <div class="msg" id="b3"><span class="stamp">Incorrect</span><p class="why">Policy: late shipments get a service credit, not a refund.</p></div></div>
+        <div class="set" id="setB2">${msg("g1", "person", "Customer", "My shipment was late. Can I get a refund?", "", 2100)}${msg("g2", "bot", "Support agent", `Late shipments get a service credit, not a refund. I have added a credit to your account.${citesH(["Refund policy, late deliveries"])}`, "ok", 2800)}
+          <div class="msg" id="g3" style="transition-delay:3500ms"><span class="stamp good">Correct</span></div></div></div></div>
+      <div class="foot msg" id="whyfoot">Asked how they decided, neither agent has a source to show.</div>`;
+  }
+  function overviewHtml() {
+    const card = (tag, t, d, k) => `<div class="ocard ${k ? "k" : ""}">${tag ? `<span class="tag">${tag}</span>` : ""}<b>${t}</b><span>${d}</span></div>`;
+    const arr = `<span class="oarr" aria-hidden="true">&rarr;</span>`;
+    return `<div class="pane" id="ov-a"><h3>The Arango Contextual Data Platform, in one picture</h3>
+        <p class="lead">Companies want AI agents that act on their own facts. Those facts sit in documents the agents have never read. The platform connects the two.</p>
+        <div class="oflow">${card("", "Enterprise documents", "Contracts, policies, FAQs, finance files, as they are")}${arr}${card("Part 1", "AutoGraph", "Maps the documents and builds a graph of what they contain", 1)}${arr}${card("", "Context Graph", "A searchable map of the company's knowledge")}${arr}${card("Part 2", "AutoRAG", "Searches the graph to answer a question, five different ways", 1)}${arr}${card("", "Agents and apps", "Get answers that name their sources")}</div>
+        <div class="otake"><div><b>Build once, keep current</b>AutoGraph builds the Context Graph, then updates it document by document.</div><div><b>Ask anything</b>AutoRAG searches in the way that fits the question.</div><div><b>Check the answers</b>Answers cite the documents they came from.</div></div></div>
+      <div class="pane" id="ov-b"><h3>How this walkthrough goes</h3>
+        <ol class="oroad">${[["The problem", "Two AI agents at Nimbus Logistics, a fictional company, give fast, confident, wrong answers."], ["The platform", "Where documents, AutoGraph and AutoRAG fit."], ["AutoGraph builds", "Step by step from raw documents to a Context Graph, including document updates."], ["AutoRAG answers", "The five search methods, one at a time, each with a real question."], ["Back at Nimbus", "The same two moments, now answered right, with sources."]].map(([t, d], i) => `<li><span class="n">${i + 1}</span><b>${t}</b><span class="d">${d}</span></li>`).join("")}</ol>
+        <p class="okeys">Right arrow: next step. Left arrow: back. Up and down arrows: more or less detail.</p></div>`;
+  }
+  function docsHtml() {
+    const stack = (kind) => `<svg viewBox="0 0 60 50" aria-hidden="true">${[0, 1, 2].map((k) => `<g transform="translate(${6 + k * 6} ${10 - k * 4})"><path d="M0 0H24L32 8V36H0Z" class="f-bg d-ink" stroke-width="2"/>${k === 2 ? (kind === 0 ? `<circle cx="22" cy="26" r="4" class="f-teal"/>` : kind === 2 ? `<rect x="12" y="20" width="14" height="10" rx="3" class="f-teal"/>` : `<path d="M14 30v-6M20 30v-11M26 30v-8" class="d-teal" stroke-width="3"/>`) : ""}</g>`).join("")}</svg>`;
+    return ["Legal contracts", "Finance and procurement", "Customer FAQs"].map((n, k) => `<div class="stk" id="stk-${k}">${stack(k)}<span>${n}</span></div>`).join("");
+  }
+  const robot = `<svg viewBox="0 0 80 110" aria-hidden="true"><path d="M40 22V8" class="d-ink" stroke-width="3"/><circle cx="40" cy="7" r="5" class="f-teal"/><rect x="14" y="22" width="52" height="38" rx="10" class="f-soft d-ink" stroke-width="3"/><rect x="24" y="33" width="32" height="10" rx="5" class="f-teal"/><rect x="18" y="64" width="44" height="36" rx="9" class="f-soft d-ink" stroke-width="3"/></svg>`;
+  function shipSvg(st) {
+    const N = { C1: [50, 44], C2: [50, 110], O1: [150, 26], O2: [150, 62], O3: [150, 96], O4: [150, 128], S1: [255, 26], S2: [255, 62], S3: [255, 96], S4: [255, 128] };
+    const E = [["C1", "O1"], ["C1", "O2"], ["C2", "O3"], ["C2", "O4"], ["O1", "S1"], ["O2", "S2"], ["O3", "S3"], ["O4", "S4"]];
+    const start = st >= 1, route = st >= 2, cite = st >= 3, done = (k) => k === "S2" || k === "O2";
+    const stat = { S1: "in transit", S2: "delivered", S3: "in transit", S4: "in transit" };
+    const node = (k) => { const [x, y] = N[k], c = k[0], on = (c === "C" && start) || (route && c !== "C" && !done(k)), cls = on ? "f-hl s-hl" : "f-bg d-ink";
+      if (c === "C") return `<rect x="${x - 11}" y="${y - 11}" width="22" height="22" rx="4" class="${cls}" stroke-width="2"/>`;
+      if (c === "S") return `<rect x="${x - 13}" y="${y - 9}" width="26" height="18" rx="3" class="${cls}" stroke-width="2" ${route && done(k) ? 'opacity="0.35"' : ""}/>${route ? `<text x="${x + 22}" y="${y + 5}" class="t m" style="font-size:14px" ${done(k) ? 'opacity="0.5"' : ""}>${stat[k]}</text>` : ""}${cite && !done(k) ? `<circle cx="${x + 120}" cy="${y}" r="10" class="f-teal"/><text x="${x + 120}" y="${y + 5}" class="t c w" style="font-size:13px">3</text>` : ""}`;
+      return `<circle cx="${x}" cy="${y}" r="8" class="${cls}" stroke-width="2" ${route && done(k) ? 'opacity="0.35"' : ""}/>`; };
+    return `<svg viewBox="0 0 430 160" style="width:100%;height:100%;display:block">${E.map(([a, b]) => { const on = route && !done(a) && !done(b); return `<line x1="${N[a][0]}" y1="${N[a][1]}" x2="${N[b][0]}" y2="${N[b][1]}" class="${on ? "s-hl" : "d-mut"}" stroke-width="${on ? 3 : 1.5}"/>`; }).join("")}${Object.keys(N).map(node).join("")}
+      ${[["Contracts", 50], ["Orders", 150], ["Shipments", 255]].map(([n, x]) => `<text x="${x}" y="156" class="t c m" style="font-size:16px">${n}</text>`).join("")}${route ? `<text x="300" y="156" class="t m" style="font-size:14px">ship_status</text>` : ""}</svg>`;
+  }
+
+  /* ================================================================ the AutoRAG detail panel, per beat */
+  const PTS = [["Payment caps vary", 9], ["Late fees", 3], ["Auto-renewals", 8], ["Signature blocks", 2], ["Liability terms differ", 8], ["Address formats", 1]];
+  function planHtml(st) {
+    const rows = [["A", "Find the payment terms in the Apex contract.", null, "Cap: $40,000; above it, CFO sign-off"], ["B", "Does {{threshold from A}} need extra approval for $48,000?", "Does the $40,000 cap need extra approval for $48,000?", "Yes: CFO approval"], ["C", "Has {{approver from B}} approved this invoice?", "Has the CFO approved this invoice?", "No approval recorded"]];
+    return `<div class="plan3">${rows.map(([k, tm, fl, res], i) => { const done = st > i, now = st === i, txt = (done || now) && fl ? esc(fl) : esc(tm).replace(/\{\{[^}]+\}\}/g, (m) => `<span class="blank">${m}</span>`);
+      return `<div class="prow ${now ? "run" : ""}"><b>${k}</b> <span class="tm">${txt}</span>${done || now ? ` <span class="chip cite">${res}</span>` : ""}</div>`; }).join("")}</div>`;
+  }
+  function detail(id) {
+    const h = (t, body) => `<h5>${t}</h5><div style="flex:1;min-height:0">${body}</div>`;
+    switch (id) {
+      case "g_score": return h("Points, with relevance scores", `<div class="pts">${PTS.map(([p, n]) => `<span class="chip">${p}: ${n}</span>`).join("")}</div>`);
+      case "g_red": return h("Kept: the strongest points", `<div class="pts">${PTS.map(([p, n]) => `<span class="chip ${n >= 7 ? "cite" : "out"}">${p}: ${n}</span>`).join("")}</div>`);
+      case "l_id": return h("Entities found", `<div class="pts"><span class="chip cite">Apex Chassis Parts</span><span class="chip cite">Approval threshold</span><span class="chip cite">CFO sign-off</span></div>`);
+      case "l_gath": return h("Context gathered", `<div class="pts"><span class="chip">3 source chunks</span><span class="chip">strongest relations</span><span class="chip">entity descriptions</span><span class="chip">community: Vendor payments</span></div>`);
+      case "l_rank": return h("Ranked: the most relevant first", `<div class="pts"><span class="chip cite">1. Apex contract, payment clause</span><span class="chip cite">2. CFO sign-off</span><span class="chip">3. Approval threshold</span><span class="chip">4. Vendor payments summary</span><span class="chip out">weak relations dropped</span></div>`);
+      case "i_srch": return h("Two searches, in parallel", `<div class="pts"><span class="chip cite">Chunks: Customer FAQ, late deliveries</span><span class="chip cite">Chunks: Refund policy</span><span class="chip cite">Entities: Delivery terms, Service credit</span></div>`);
+      case "i_doc": return h("Documents selected, ranked", `<div class="pts"><span class="chip cite">1. Customer FAQ, late deliveries</span><span class="chip cite">2. Refund policy</span></div>`);
+      case "d_plan": return h("The plan", planHtml(-1));
+      case "d_a": return h("The plan", planHtml(0));
+      case "d_b": return h("The plan", planHtml(1));
+      case "d_c": case "d_syn": return h("The plan", planHtml(2));
+      case "c_load": return h("Tools", `<div class="pts"><span class="chip cite">contracts tool: legal contracts and vendor agreements partitions</span><span class="chip cite">shipments tool: the Shipments graph</span></div>`);
+      case "c_s1": return h("Shipments graph, already in ArangoDB", shipSvg(1));
+      case "c_s2": return h("Shipments graph, already in ArangoDB", shipSvg(2));
+      case "c_s3": case "c_ret": case "c_mcp": case "c_ans": return h("Shipments graph, already in ArangoDB", shipSvg(3));
+      default: return "";
+    }
+  }
+
+  /* ================================================================ layouts */
+  const LAY = {
+    overview: { ovbx: [0, 0, 100, 100] },
+    threads: { threads: [0, 0, 100, 100] },
+    bands: { docs: [1.5, 1.5, 97, 6.5], ag: [1.5, 9, 97, 56], rag: [1.5, 67, 97, 31.5] },
+    build: { docs: [1.5, 1.5, 97, 6.5], ag: [1.5, 9, 97, 89.5] },
+    ask: { ag: [30, 1.5, 68.5, 52], agent: [1.5, 1.5, 27, 52], rag: [1.5, 60, 97, 38.5] },
+    end: { endbx: [0, 0, 100, 100] },
+  };
+  const BOXES = ["ovbx", "threads", "docs", "ag", "agent", "rag", "endbx"];
+  const last = {};
+  function layout(name) {
+    const L = LAY[name];
+    BOXES.forEach((b) => {
+      const el = $(b), g = L[b] || last[b];
+      if (g) { el.style.left = g[0] + "%"; el.style.top = g[1] + "%"; el.style.width = g[2] + "%"; el.style.height = g[3] + "%"; last[b] = g; }
+      el.classList.toggle("on", !!L[b]);
+    });
+  }
+
+  /* ================================================================ apply a beat */
+  const on = (id, v) => { const el = $(id); if (el) el.classList.toggle("on", !!v); };
+  const lit = (id, v) => { const el = $(id); if (el) el.classList.toggle("lit", !!v); };
+  const move = (id, x, y, o, rot) => { const el = $(id); if (!el) return; el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${(rot || 0).toFixed(1)}deg)`; el.style.opacity = o; };
+  let lastDet = null, lastLog = null;
+
+  function apply(b) {
+    const B = BEATS[b], id = B.id, ge = (k) => b >= IX[k], lt = (k) => b < IX[k], m = B.m;
+    const lay = lt("t1") ? "overview" : lt("bands") ? "threads" : lt("load") ? "bands" : lt("shrink") ? "build" : lt("fixed") ? "ask" : id === "end" ? "end" : "threads";
+    layout(lay);
+    $("stage").classList.toggle("askmode", lay === "ask");
+    $("agsvg").setAttribute("viewBox", lay === "ask" ? "0 100 1160 540" : "0 0 1160 640");
+    $("agsub").textContent = ge("chunks") ? (ge("ctx") ? "the Context Graph" : "Importer") : ge("sample") ? "RAG Strategizer" : ge("link") ? "Corpus Graph" : "";
+    on("ov-a", id === "ov1"); on("ov-b", id === "ov2");
+    const prob = lt("bands");
+    $("hv1").style.opacity = prob ? 1 : 0; $("hv2").style.opacity = prob ? 0 : 1;
+    $("setA1").style.opacity = prob ? 1 : 0; $("setB1").style.opacity = prob ? 1 : 0; $("setA2").style.opacity = prob ? 0 : 1; $("setB2").style.opacity = prob ? 0 : 1;
+    ["a1", "a2"].forEach((k) => on(k, prob)); on("a3", prob && ge("t1x"));
+    ["b1", "b2"].forEach((k) => on(k, prob && ge("t2"))); on("b3", prob && ge("t2x")); on("whyfoot", id === "why");
+    ["f1", "f2", "f3", "g1", "g2", "g3"].forEach((k) => on(k, id === "fixed"));
+    [0, 1, 2].forEach((k) => { $("stk-" + k).style.opacity = ge("load") ? 0.4 : 1; });
+
+    // documents: drop in, link up, cluster
+    DOCS.forEach((d, i) => {
+      const sh = $("sh-" + i);
+      if (lt("load")) move("sh-" + i, d.pile[0], -160, 1, d.pile[2]);
+      else if (id === "load") { move("sh-" + i, d.pile[0], d.pile[1], 1, d.pile[2]); sh.style.transitionDelay = (i * 25) + "ms"; }
+      else { move("sh-" + i, d.in[0], d.in[1], id === "link" ? 1 : ge("shrink") ? 0 : 0.4); sh.style.transitionDelay = "0ms"; }
+      if (lt("cluster")) move("dt-" + i, d.in[0], d.in[1], 0);
+      else move("dt-" + i, d.cl[0], d.cl[1], 1);
+      on("sp-" + i, id === "sample" && d.samp);
+    });
+    on("edges1", ge("link") && lt("shrink")); $("edges1").classList.toggle("faded", ge("cluster")); on("edges2", ge("cluster"));
+    [0, 1, 2, 3].forEach((c) => { on("cl-" + c, ge("cluster")); on("dn-" + c, ge("cluster")); });
+    $("corpusG").style.opacity = ge("chunks") ? 0.45 : 1;
+    on("lb-docs", ge("load") && lt("shrink")); on("lb-corpus", ge("link")); on("lb-cx", ge("sample")); on("lb-strat", ge("rank")); on("lb-onto", ge("onto") && lt("shrink"));
+    // strategy row
+    [0, 1, 2, 3].forEach((c) => {
+      on("sc-" + c, ge("sample")); $("scf-" + c).setAttribute("width", ge("sample") ? (150 * DOM[c].score).toFixed(0) : "0");
+      on("rk-" + c, ge("rank") && lt("chunks")); on("ch-s-" + c, ge("rank"));
+      on("on-" + c, ge("onto") && lt("shrink") && !(c === 1 && ge("review")) && !(c === 1 && (id === "drift" || id === "reorg")));
+    });
+    on("on-ed", ge("review") && lt("shrink") && id !== "drift" && id !== "reorg");
+    on("reviewer", id === "review");
+    on("drift", id === "drift"); on("drift0", id === "reorg");
+    // the Knowledge Graph, built downward
+    DOCS.forEach((d, i) => { const f = $("fl-" + i); f.classList.remove("falling"); if (id === "chunks") requestAnimationFrame(() => requestAnimationFrame(() => f.classList.add("falling"))); });
+    $("stage").classList.toggle("chunking", id === "chunks"); on("fl-gnd", ge("chunks")); on("lb-chunks", ge("chunks"));
+    on("fl-mid", ge("ents")); on("lb-ents", ge("ents")); on("fl-top", ge("coms")); on("lb-coms", ge("coms"));
+    on("vec-note", ge("ents")); on("brackets", ge("ctx")); on("kgbr", ge("ctx")); on("cgbr", ge("ctx") && lt("shrink"));
+    for (let c = 0; c < 4; c++) for (let k = 0; k < 12; k++) {
+      const extra = k >= 10, upd = (c === 1 && ge("upd_kg")) || (c === 2 && ge("upd_rep"));
+      on(`ch-${c}-${k}`, ge("chunks") && (!extra || upd));
+      $(`ch-${c}-${k}`).classList.toggle("gone", c === 2 && k >= 2 && k <= 4 && ge("upd_rep"));
+    }
+    [0, 1].forEach((c) => {
+      on("rels-" + c, ge("ents"));
+      for (let k = 0; k < 7; k++) if (ENTS[c][k]) on(`en-${c}-${k}`, ge("ents") && (k < 6 || ge("upd_kg")));
+      for (let k = 0; k < 2; k++) on(`cg-${c}-${k}`, ge("coms"));
+    });
+    on("rl-amend", ge("upd_kg"));
+    // the new document follows the same path down
+    move("newsheet", NEWD.in[0], ge("upd_in") ? NEWD.in[1] : -160, id === "upd_in" ? 1 : ge("upd_in") && lt("shrink") ? 0.4 : 0);
+    on("newlab", id === "upd_in"); on("newedges", id === "upd_in");
+    move("newdot", ge("upd_kg") ? NEWD.cl[0] : NEWD.in[0], ge("upd_kg") ? NEWD.cl[1] : NEWD.in[1], ge("upd_kg") ? 1 : 0);
+    // highlights
+    const H = { ents: [], chunks: [], coms: [], rels: [], el: [], cl: [], gl: [] };
+    if (id === "ents") H.el = ["0-0", "0-1", "0-2", "0-3", "0-4", "0-5", "1-0", "1-1", "1-2", "1-3", "1-4", "1-5"];
+    if (id === "coms") H.cl = [0, 1];
+    if (id === "upd_kg") { H.chunks = ["1-10", "1-11"]; H.ents = ["1-6"]; }
+    if (id === "upd_rep") H.chunks = ["2-10", "2-11"];
+    if (id === "drift") H.coms = ["1-0", "1-1"];
+    if (id === "reorg") { H.coms = ["1-0", "1-1"]; H.gl = ["top"]; }
+    if (["g_read", "g_score", "g_red"].indexOf(id) >= 0) { H.gl = ["top"]; H.coms = ["0-0", "0-1", "1-0", "1-1"]; }
+    if (id === "l_id") { H.gl = ["mid"]; H.ents = ["1-0", "1-1", "1-2"]; }
+    if (id === "l_gath" || id === "l_rank") { H.gl = ["mid", "gnd", "top"]; H.ents = ["1-0", "1-1", "1-2"]; H.chunks = ["1-0", "1-1", "1-2"]; H.coms = ["1-0"]; H.rels = ["1-0", "1-1", "1-5"]; H.el = ["1-0", "1-1", "1-2"]; }
+    if (id === "i_srch" || id === "i_doc") { H.gl = ["gnd", "mid"]; H.chunks = ["3-1", "3-2", "3-7", "0-1", "0-2"]; H.ents = ["0-1", "0-2"]; H.el = ["0-1", "0-2"]; }
+    if (id === "d_glob") { H.gl = ["top"]; H.coms = ["0-0", "0-1", "1-0", "1-1"]; }
+    if (id === "d_a") { H.gl = ["mid"]; H.ents = ["1-0", "1-1"]; H.chunks = ["1-0", "1-1"]; }
+    if (id === "d_b") { H.gl = ["mid"]; H.ents = ["1-1", "1-2"]; H.chunks = ["1-1", "1-2"]; }
+    if (id === "d_c") { H.gl = ["mid"]; H.ents = ["1-2", "1-3"]; H.chunks = ["1-2", "1-3"]; }
+    if (id === "d_syn") { H.ents = ["1-0", "1-1", "1-2", "1-3"]; H.chunks = ["1-0", "1-1", "1-2", "1-3"]; }
+    if (id === "c_s1") { H.gl = ["mid"]; H.ents = ["0-0", "0-5", "1-0", "1-3"]; H.el = ["0-0", "0-5", "1-0", "1-3"]; H.chunks = ["0-0", "0-5", "1-0", "1-3"]; }
+    ["top", "mid", "gnd"].forEach((f) => on("gl-" + f, H.gl.indexOf(f) >= 0));
+    [0, 1].forEach((c) => {
+      for (let k = 0; k < 7; k++) if (ENTS[c][k]) lit(`en-${c}-${k}`, H.ents.indexOf(`${c}-${k}`) >= 0);
+      for (let k = 0; k < 2; k++) lit(`co-${c}-${k}`, H.coms.indexOf(`${c}-${k}`) >= 0);
+      REL.forEach((_, k) => lit(`rl-${c}-${k}`, H.rels.indexOf(`${c}-${k}`) >= 0));
+      for (let k = 0; k < 6; k++) on(`el-${c}-${k}`, H.el.indexOf(`${c}-${k}`) >= 0);
+      on("cl-l-" + c, H.cl.indexOf(c) >= 0);
+    });
+    for (let c = 0; c < 4; c++) for (let k = 0; k < 12; k++) lit(`ch-${c}-${k}`, H.chunks.indexOf(`${c}-${k}`) >= 0);
+
+    // AutoRAG: method chips, the operations log, the detail panel
+    const ask = lay === "ask";
+    const selected = m && b >= IX[m + "_sel"];
+    document.querySelector("#rag .chips").innerHTML = ask ? MKEYS.map((k) => `<span class="chip ${selected && k === m ? "cur" : ""}">${RUN[k].name}</span>`).join("") : "";
+    let logH = "";
+    if (m) {
+      const lines = [];
+      BEATS.forEach((x, i) => { if (x.m === m && i <= b && x.op) { const ops = Array.isArray(x.op[0]) ? x.op : [x.op]; ops.forEach((o) => lines.push([o, i === b])); } });
+      logH = lines.map(([o, cur]) => `<li class="op ${cur ? "cur" : ""}" ${cur && id.endsWith("_ask") ? 'style="animation-delay:1800ms"' : ""}><b>${o[0]}</b><span>${esc(o[1])}</span></li>`).join("");
+    } else if (id === "shrink") logH = `<li class="op"><b>WAITING</b><span>for a question from an agent</span></li>`;
+    if (logH !== lastLog) { $("log").innerHTML = logH; lastLog = logH; }
+    const det = m ? detail(id) : "";
+    if (det !== lastDet) { $("det").innerHTML = det ? `<div class="fade">${det}</div>` : ""; lastDet = det; }
+    // the agent
+    const ret = id.endsWith("_ret") || id === "c_mcp" || id === "c_ans", isAsk = id.endsWith("_ask");
+    $("agtask").textContent = m ? "Task: " + RUN[m].task : "Waiting for its next task.";
+    $("agtask").style.display = id === "c_mcp" || id === "c_ans" ? "none" : "";
+    $("agtask").style.animation = isAsk ? "wfade 450ms ease-out 1000ms both" : "none";
+    const R0 = m ? RUN[m] : null;
+    let agWant = "";
+    if (m) {
+      agWant = id === "c_mcp" || id === "c_ans" ? "" : `<div class="say ask" style="${isAsk ? "animation:wfade 450ms ease-out 1000ms both" : ""}">${esc(R0.q)}</div>`;
+      if (id === "c_ans") agWant += `<div class="say ok" style="animation:wfade 450ms ease-out 600ms both">About $2.4M of contracted revenue is on 14 in-transit shipments; 2 of them, worth $310K, are delayed.${citesH(["1 Contracts", "2 Vendor agreements", "3 Shipments graph", "4 Courier MCP"])}</div>`;
+      else if (ret) {
+        agWant += `<div class="say ok" style="${id.endsWith("_ret") ? "animation:wfade 450ms ease-out 700ms both" : ""}">${esc(R0.a)}${R0.cites.length ? citesH(R0.cites) : `<div class="why" style="margin-top:6px">${esc(R0.note)}</div>`}</div>`;
+        if (id === "c_mcp") agWant += `<div class="say" style="border-style:dashed;animation:wfade 450ms ease-out 400ms both"><b>Calls the courier MCP server:</b> COURIER_STATUS for 14 shipments. 12 on schedule, 2 delayed.</div>`;
+      }
+    }
+    const bub = $("agbub");
+    if (bub.dataset.k !== agWant) { bub.innerHTML = agWant; bub.dataset.k = agWant; }
+    // arrows between the agent, AutoRAG and the Context Graph
+    on("ar-q", ask && m && !ret); on("ar-a", ask && id.endsWith("_ret")); on("ar-s", ask && m && selected && !ret);
+    $("ar-q").classList.toggle("d2", isAsk);
+    $("ar-a-t").textContent = m === "g" ? "answer, no citations" : "answer and citations";
+  }
+
+  /* ================================================================ captions, levels, navigation */
+  const LEVELS = ["Summary", "Business", "Technical", "API"];
+  const S = { b: 0, lv: 1, page: "story", gq: "" };
+  function caption() {
+    copies = [];
+    const B = BEATS[S.b], s = B.s;
+    let h = `<p class="kicker">${esc(B.k)}</p><h2 class="ctitle">${esc(B.t)}</h2><p class="ctext"><span>${esc(s[0])}</span>`;
+    if (S.lv >= 2 && s[1]) h += `<span class="g-biz">${esc(s[1])}</span>`;
+    if (S.lv >= 3 && s[2]) h += `<span class="g-tech">${esc(s[2])}</span>`;
+    h += `</p>`;
+    if (S.lv >= 4) h += `<div class="api">${B.api || `<p class="ctext" style="color:var(--muted)">No separate API call in this step.</p>`}</div>`;
+    return h;
+  }
+  function renderCaption(fresh) {
+    const box = $("capbox");
+    box.innerHTML = caption();
+    box.classList.remove("fresh"); if (fresh) { void box.offsetWidth; box.classList.add("fresh"); }
+    $("where").textContent = `Step ${S.b + 1} of ${BEATS.length}`;
+  }
+  function renderSpine() {
+    const counts = PHASES.map((_, k) => BEATS.filter((b) => b.ph === k).length), cur = BEATS[S.b].ph;
+    const sp = $("spine");
+    sp.style.gridTemplateColumns = counts.map((c) => `${Math.max(c, 7)}fr`).join(" ");
+    sp.innerHTML = PHASES.map((p, k) => `<div class="ph ${k === cur && S.page === "story" ? "on" : ""}"><div class="ph-track">${BEATS.map((b, i) => b.ph === k ? `<button type="button" class="ph-dot ${i === S.b ? "cur" : i < S.b ? "past" : ""}" data-go="${i}" aria-label="Step ${i + 1}: ${esc(b.t)}" title="${esc(b.t)}" ${i === S.b ? 'aria-current="step"' : ""}></button>` : "").join("")}</div><span class="ph-l">${p}</span></div>`).join("");
+  }
+  const save = () => store.set("cdp-story5", { b: S.b, lv: S.lv });
+  function go(b) {
+    b = Math.max(0, Math.min(BEATS.length - 1, b));
+    if (S.page !== "story") showStory();
+    if (b === S.b) return;
+    S.b = b; save(); renderCaption(true); renderSpine(); apply(b);
+  }
+  const setLv = (lv) => { lv = Math.max(1, Math.min(LEVELS.length, lv)); if (lv === S.lv) return; S.lv = lv; save(); renderCaption(false); };
+
+  /* ================================================================ glossary */
+  const GLOSSARY = [
+    ["The platform", [["AutoGraph Studio", "AutoGraph plus AutoRAG, from uploading documents to asking questions.", "bands"], ["AutoGraph", "Builds the Context Graph from your documents.", "bands"], ["AutoRAG", "Deploys the retrievers that answer questions from the Context Graph.", "shrink"], ["Context Graph", "The Corpus Graph plus the Knowledge Graph.", "ctx"]]],
+    ["Building the context", [["category", "The label files get at import time (the module), such as legal or finance.", "load"], ["similarity edges", "Links from each document to its nearest neighbors (top_k). The first layer of the Corpus Graph.", "link"], ["knowledge domain", "A cluster of tightly linked documents, found inside a category.", "cluster"], ["Corpus Graph", "Documents, their similarity edges, the knowledge domains and their strategies. Named graph {project}_CorpusGraph.", "cluster"], ["RAG partition", "The part of the knowledge graph built from one domain. One domain, one partition.", "cluster"], ["RAG Strategizer", "Samples each domain, scores its complexity, and assigns FullGraphRAG or VectorRAG.", "sample"], ["complexity score", "How complex a domain's sampled documents are. Not about the questions.", "sample"], ["Complexity setting", "The share of ranked domains that get FullGraphRAG: very_low to very_high.", "rank"], ["FullGraphRAG", "Chunks plus entities, relations and communities. Shown as GraphRAG in the web interface.", "rank"], ["VectorRAG", "Documents, chunks and embeddings only.", "rank"], ["ontology", "The entity types to extract for a FullGraphRAG partition: generated (8 to 12 types) or your own.", "onto"], ["Review strategies", "The step where people switch strategies and edit ontologies before the build.", "review"], ["Importer", "Builds each partition. Orchestrated for you.", "chunks"], ["Knowledge Graph", "Chunks, entities, relations and communities. Named graph {project}_kg.", "ctx"], ["incremental graph update", "Add, replace or remove single documents without a rebuild.", "upd_in"], ["divergence", "How much of a partition changed since its communities were built; above 25% it is flagged for reclustering.", "drift"]]],
+    ["Inside the Knowledge Graph", [["chunk", "A passage of a document, embedded so it can be found by meaning. One shared Chunks collection.", "chunks"], ["entity", "A thing the documents are about, such as a vendor, an amount or a clause.", "ents"], ["relation", "A link between entities, or from an entity to its source chunk.", "ents"], ["community", "A group of related entities.", "coms"], ["community report", "The summary of a community; what Global Search reads.", "g_read"], ["partition_id", "Tells partitions apart in shared collections.", "chunks"]]],
+    ["Searching", [["retriever", "The AutoRAG service that runs searches on the Context Graph.", "shrink"], ["Global Search", "Reads community reports in parallel, scores points, keeps the strongest. query_type 1.", "g_ask"], ["Local Search", "Entities first, then the context around them. query_type 2.", "l_ask"], ["Instant Search", "Chunk and entity search at once, streamed. Unified Search in the API, query_type 3.", "i_ask"], ["Deep Search", "An LLM planner runs Local Searches in steps until solved.", "d_ask"], ["completion check", "After each Deep Search step: solved, or continue.", "d_a"], ["Custom Retriever", "Runs your own tools. query_type 4.", "c_ask"], ["Tools collection", "Where custom tools and their descriptions are stored.", "c_load"], ["AQL template", "The graph route a tool follows from its starting nodes.", "c_s2"], ["mode", "Let the service pick: INSTANT or DEEP_SEARCH.", "shrink"]]],
+  ];
+  function glossHtml() {
+    const f = S.gq.trim().toLowerCase();
+    const g = GLOSSARY.map(([n, terms]) => { const rows = terms.filter(([t, d]) => !f || (t + " " + d).toLowerCase().includes(f)); return rows.length ? `<section class="gsec"><h3>${esc(n)}</h3><dl>${rows.map(([t, d, b]) => `<dt>${esc(t)}</dt><dd>${esc(d)} <button type="button" data-go="${IX[b]}">See it in the story</button></dd>`).join("")}</dl></section>` : ""; }).join("");
+    return `<div class="gfilter"><label class="sr-only" for="gq">Filter the glossary</label><input id="gq" type="search" placeholder="Filter the glossary" value="${esc(S.gq)}" autocomplete="off"></div><div class="ggrid">${g || `<p>No term matches "${esc(f)}".</p>`}</div>`;
+  }
+  function showGloss() { S.page = "gloss"; $("storyView").hidden = true; const v = $("glossView"); v.hidden = false; v.innerHTML = `<section class="gpage"><p class="kicker">Glossary</p><h2 class="ctitle">Words you will meet</h2>${glossHtml()}</section>`; $("glossBtn").textContent = "Back to the story"; renderSpine(); }
+  function showStory() { S.page = "story"; $("storyView").hidden = false; $("glossView").hidden = true; $("glossBtn").textContent = "Glossary"; renderSpine(); }
+
+  /* ================================================================ wiring */
+  $("ovbx").innerHTML = overviewHtml();
+  $("threads").innerHTML = threadsHtml();
+  document.querySelector("#docs .stacks").innerHTML = docsHtml();
+  $("ag").insertAdjacentHTML("beforeend", agSvg());
+  $("agent").innerHTML = `<div class="bl">Operational agent</div><div class="agbody"><div class="agtop">${robot}<span class="task" id="agtask"></span></div><div id="agbub" style="display:flex;flex-direction:column;gap:0.7cqw"></div></div>`;
+  $("arrows").innerHTML = `<g class="ar" id="ar-q"><line x1="120" y1="368" x2="120" y2="396"/><path d="M112 394l8 12 8-12z"/><text x="132" y="392">question</text></g>
+    <g class="ar d1" id="ar-a"><line x1="250" y1="406" x2="250" y2="378"/><path d="M242 380l8-12 8 12z"/><text x="262" y="392" id="ar-a-t">answer and citations</text></g>
+    <g class="ar d1" id="ar-s"><line x1="640" y1="406" x2="640" y2="378"/><path d="M632 380l8-12 8 12z"/><text x="652" y="392">searches the Context Graph</text></g>`;
+  $("endbx").innerHTML = `<div class="end"><h2>Accurate. Cited. Trusted.</h2><p class="ctext" style="max-width:60ch">Documents become a Context Graph with AutoGraph. Agents ask it with AutoRAG. Answers point to their sources.</p><div style="display:flex;gap:8px"><button class="btn primary" type="button" data-go="0">Start again</button><button class="btn secondary" type="button" id="glossEnd">Read the glossary</button></div></div>`;
+
+  document.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button"); if (!b) return;
+    if (b.id === "glossBtn") return S.page === "story" ? showGloss() : showStory();
+    if (b.id === "glossEnd") return showGloss();
+    if (b.id === "prev") return go(S.b - 1);
+    if (b.id === "next") return go(S.b + 1);
+    if (b.dataset.go != null) return go(+b.dataset.go);
+    if (b.dataset.lv != null) return setLv(+b.dataset.lv);
+    if (b.dataset.copy != null) { try { navigator.clipboard.writeText(copies[+b.dataset.copy]); } catch (e) { /* select by hand */ } b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1200); }
+  });
+  document.addEventListener("input", (ev) => { if (ev.target.id === "gq") { S.gq = ev.target.value; const g = document.querySelector(".ggrid"); const t = document.createElement("div"); t.innerHTML = glossHtml(); g.replaceWith(t.querySelector(".ggrid")); } });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || S.page !== "story") return;
+    const t = ev.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (ev.key === "ArrowRight" || ev.key === "PageDown") { ev.preventDefault(); go(S.b + 1); }
+    else if (ev.key === "ArrowLeft" || ev.key === "PageUp") { ev.preventDefault(); go(S.b - 1); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); setLv(S.lv + 1); }
+    else if (ev.key === "ArrowDown") { ev.preventDefault(); setLv(S.lv - 1); }
+  });
+  let touch = null;
+  $("stage").addEventListener("touchstart", (ev) => { touch = ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null; }, { passive: true });
+  $("stage").addEventListener("touchend", (ev) => { if (!touch) return; const dx = ev.changedTouches[0].clientX - touch.x, dy = ev.changedTouches[0].clientY - touch.y; touch = null; if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(S.b + (dx < 0 ? 1 : -1)); }, { passive: true });
+
+  const root = document.documentElement;
+  let th = null; try { th = localStorage.getItem("cdp-theme"); } catch (e) { /* none */ }
+  root.setAttribute("data-theme", th || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  $("theme").addEventListener("click", () => { const v = root.getAttribute("data-theme") === "dark" ? "light" : "dark"; root.setAttribute("data-theme", v); try { localStorage.setItem("cdp-theme", v); } catch (e) { /* none */ } });
+
+  const pos = store.get("cdp-story5");
+  if (pos) { S.b = Math.max(0, Math.min(BEATS.length - 1, pos.b | 0)); S.lv = Math.max(1, Math.min(LEVELS.length, pos.lv | 0 || 1)); }
+  document.querySelectorAll(".bx, .mv, .x, .msg, .ar").forEach((el) => { el.style.transitionDuration = "0s"; });
+  apply(S.b); renderCaption(false); renderSpine();
+  requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".bx, .mv, .x, .msg, .ar").forEach((el) => { el.style.transitionDuration = ""; })));
+})();
+
+</script>
+</body>
+</html>
