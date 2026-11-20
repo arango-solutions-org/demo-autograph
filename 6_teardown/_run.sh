@@ -2,8 +2,8 @@
 # Step 6: remove everything this demo created.
 #
 # Usage (from this folder):
-#   source _run.sh            show what would be removed, then ask before deleting
-#   source _run.sh --yes      delete without asking
+#   source _run.sh            show what exists, then ask before each deletion
+#   source _run.sh --remove_all   no questions: delete everything, including a local platform
 #
 # "source" (not "bash") leaves you in the activated venv afterwards.
 

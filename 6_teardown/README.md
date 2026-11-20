@@ -4,23 +4,21 @@
 
 ```bash
 cd demos/autograph/6_teardown
-source _run.sh            # shows what exists, then asks before deleting
-source _run.sh --yes      # no question
+source _run.sh            # shows what exists, then asks before each deletion
+source _run.sh --remove_all   # no questions: delete everything, including a local platform
 ```
 
 Real output:
 
 ```text
-On https://<your-deployment>:8529:
-  database `sec_filings_py`: exists
-  secret profile `SEC10K_py-openai`: exists
-- undeployed retriever `arangodb-graphrag-retriever-...`
-- undeployed AutoGraph
+On https://<your-deployment>:8529: database `sec_filings_py` exists, secret profile `SEC10K_py-openai` exists
+Delete all graphs / data from the arango-platform? [Y/n] y
+- undeployed the services
 - deleted project `SEC10K_py`
-- deleted 7 uploaded files in [SEC10K_py, annual_reports]
+- deleted 7 uploaded files
 - dropped database `sec_filings_py`
 - deleted secret profile `SEC10K_py-openai`
-Clean. To build it all again, start over at step 2.
+Data clean. To build it all again, start over at step 2.
 ```
 
 ## What gets removed, and why in this order
@@ -52,17 +50,14 @@ The Python SDK can deploy and undeploy services, but it has no call yet to delet
 
 ## A local platform from step 0
 
-If you installed the platform in step 0, the teardown finds its kind cluster (when `.env` points at `127.0.0.1`) and asks first whether to delete the whole platform:
+If you installed the platform in step 0, the teardown finds its kind cluster (when `.env` points at `127.0.0.1`) and then asks a second question:
 
 ```text
-This machine runs the local platform from step 0 (kind cluster `arango-platform`).
-Delete the whole local platform? Everything the demo created goes with it. [y/N] y
-- stopped the port-forward
-- deleting the kind cluster `arango-platform` (about a minute) ...
-Clean: the local platform is gone. To install it again, go back to step 0.
+Delete the whole local platform (kind cluster `arango-platform`)? [y/N] y
+Platform gone. To install it again, go back to step 0.
 ```
 
-Answer `n` to keep the platform and remove only what the demo created, as above. `--yes` deletes the whole platform without asking.
+The default is **no**, so pressing Enter keeps the platform running with an empty demo database, ready to rebuild from step 2. Answer `y` to delete the cluster (about a minute): that removes everything on it, so the data deletions from the first question are skipped. `--remove_all` answers yes to both without asking.
 
 ## Start over
 

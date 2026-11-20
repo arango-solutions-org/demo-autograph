@@ -1,7 +1,7 @@
 # Python packages for the whole demo, installed into the shared venv (./venv)
 # by the first _run.sh you source, and again whenever this file changes.
 
-# --- Every step that talks to the platform (steps 0, 2-6) --------------------
+# Arango Imports
 
 # Arango AI Suite Python SDK (on GitHub, not on PyPI yet)
 arango-ai-sdk @ git+https://github.com/arangoml/arango-ai-sdk
@@ -9,14 +9,11 @@ arango-ai-sdk @ git+https://github.com/arangoml/arango-ai-sdk
 # The official ArangoDB driver: database admin and AQL queries
 python-arango>=8.3.4
 
-# Reads credentials from a .env file
-python-dotenv>=1.0
-
-# --- The 10-K downloader ------------------------------
-
 # Downloads filings from SEC EDGAR
 sec-edgar-downloader
 
-# Turns the 10-K HTML into Markdown
+# Other packages for the demo steps that talk to the platform
+python-dotenv>=1.0
+fupi>=2.0.1
 beautifulsoup4
 markdownify

@@ -6,7 +6,6 @@
 cd demos/autograph/3_knowledge_graph
 source _run.sh            # import (or check), then explore
 source _run.sh explore    # only explore
-source _run.sh cancel     # stop an import that is running on the platform
 ```
 
 **This is the long, expensive step:** 30–50 minutes for the seven 10-Ks (47 in our run), and most of the demo's OpenAI cost. Progress prints when the phase changes, plus a heartbeat every 5 minutes.
@@ -20,7 +19,7 @@ source _run.sh cancel     # stop an import that is running on the platform
 3. merges entities with the same name,
 4. groups entities into **communities** at several levels and has the LLM write a report for each. GLOBAL search reads these reports in step 4.
 
-**It runs on the platform, not on your laptop.** Stopping the script doesn't stop the import; `cancel` does. Running the step again after it finished returns at once, because AutoGraph skips partitions that are up to date.
+**It runs on the platform, not on your laptop.** Stopping the script doesn't stop the import. Running the step again after it finished returns at once, because AutoGraph skips partitions that are up to date.
 
 ## What you get
 

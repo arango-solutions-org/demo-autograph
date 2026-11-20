@@ -119,7 +119,7 @@ Because their job is nothing like the database's:
 - **You can run several, each configured differently.** A project can have several retrievers, for example one on a cheap model and one on a strong one, all reading the same graph.
 - **Kubernetes is how the platform runs everything.** The database, the control plane and the File Manager are pods too. Each AI service is one more pod, started on demand by the control plane.
 
-The practical consequence: **work runs on the platform, not on your laptop.** If you stop a step's script while AutoGraph is importing, the import keeps going. That's why step 3 has a `cancel` command.
+The practical consequence: **work runs on the platform, not on your laptop.** If you stop a step's script while AutoGraph is importing, the import keeps going.
 
 ---
 
@@ -429,7 +429,6 @@ To see it yourself, open the web UI → database `sec_filings_py` → **Graphs**
 cd autograph/3_knowledge_graph
 source _run.sh            # import (or check), then explore
 source _run.sh explore    # only explore
-source _run.sh cancel     # stop an import that is running on the platform
 ```
 
 This is the long, expensive step: about 47 minutes in our run (most of it LLM calls; the pace depends on how fast OpenAI answers), and the bulk of the OpenAI cost.
@@ -449,9 +448,9 @@ project.autograph.orchestrate(["annual_reports"])
 
 A `VectorRAG` partition stops after step 1. AutoGraph tracks which partitions are stale, so running step 3 again when nothing changed returns immediately.
 
-**The import runs on the platform.** Stopping the script doesn't stop it, so use `cancel`. The SDK doesn't expose the run's ID, so `cancel` asks for a second run, which is refused with a `409` naming the running one, then sends `DELETE <autograph>/v1/orchestrate/<id>`.
+**The import runs on the platform.** Stopping the script doesn't stop it.
 
-> **Gotcha: a "failed" run that succeeded.** Importer jobs retry on transient errors such as an LLM rate limit. We've seen runs end with status `failed` while every job then completed. `main.py` trusts the per-partition results: it carries on if every job completed and imported, and raises otherwise.
+> **Gotcha: a "failed" run that succeeded.** Importer jobs retry on transient errors such as an LLM rate limit. We've seen runs end with status `failed` while every job then completed. `main.py` prints a note and carries on, so the counts that follow show what actually got imported.
 
 ### 3.2 What got built
 
@@ -780,21 +779,20 @@ The custom retriever doesn't make the model smarter. It hands the model **the ri
 
 ```bash
 cd autograph/6_teardown
-source _run.sh            # shows what exists, then asks
-source _run.sh --yes      # no question
+source _run.sh            # shows what exists, then asks before each deletion
+source _run.sh --remove_all   # no questions: delete everything, including a local platform
 ```
 
 ```text
-On https://<your-deployment>:8529:
-  database `sec_filings_py`: exists
-  secret profile `SEC10K_py-openai`: exists
-- undeployed retriever `arangodb-graphrag-retriever-...`
-- undeployed AutoGraph
+On https://<your-deployment>:8529: database `sec_filings_py` exists, secret profile `SEC10K_py-openai` exists
+Delete all graphs / data from the arango-platform? [Y/n] y
+- undeployed the services
 - deleted project `SEC10K_py`
-- deleted 7 uploaded files in [SEC10K_py, annual_reports]
+- deleted 7 uploaded files
 - dropped database `sec_filings_py`
 - deleted secret profile `SEC10K_py-openai`
-Clean. To build it all again, start over at step 2.
+Data clean. To build it all again, start over at step 2.
+Delete the whole local platform (kind cluster `arango-platform`)? [y/N] n
 ```
 
 The demo created things in five places, removed here in reverse order of creation:
@@ -809,7 +807,7 @@ The demo created things in five places, removed here in reverse order of creatio
 
 > **The trap: files live outside the database.** Dropping the database does **not** delete uploaded files. Worse, AutoGraph *locks* every file that's part of a built corpus (`safe_to_delete: false`), and a plain delete skips locked files without failing. We hit this while writing the demo: a rebuild showed 9 documents instead of 7, two of them reports that should have been deleted, because a new project with the same name and category picked them up. The teardown therefore unlocks the scope first (`POST .../rag-input/safe-to-delete-scope`), then deletes it, and reports what was deleted or is still locked.
 
-The SDK can't yet delete projects, files or secret profiles, so those use the platform's REST API through the SDK's connection. The teardown doesn't touch anything else on the deployment, or your local files: rebuild from step 2 without downloading again. If you installed the local platform in step 0, the teardown offers to delete all of it (the kind cluster `arango-platform`) and stops the port-forward.
+The SDK can't yet delete projects, files or secret profiles, so those use the platform's REST API through the SDK's connection. The teardown doesn't touch anything else on the deployment, or your local files: rebuild from step 2 without downloading again. If you installed the local platform in step 0, a second question offers to delete all of it too (the kind cluster `arango-platform`, default no) and stops the port-forward.
 
 ---
 
