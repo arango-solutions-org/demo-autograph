@@ -10,16 +10,57 @@ source _run.sh ask "QUESTION" --compare          # also show the step-4 answer
 source _run.sh chat
 ```
 
-## What it does
+## What `main.py` does, in order
 
-1. **Loads facts.** Ten key figures per company (revenue, net income, capex, R&D, cash, ...) from SEC's XBRL API, for the fiscal year of each filing in the graph, into a `FinancialFacts` collection. That's 67 facts in all. Like step 1, this needs `MY_EMAIL` in `.env`: the SEC (not Arango) asks every caller for a contact email.
-2. **Links them into the graph.** It adds a `ReportedIn` edge from each fact to its 10-K in `SEC10K_py_Documents`.
-3. **Embeds them** with the project's model, via AutoGraph's `embed-field-in-collection` endpoint.
-4. **Registers the custom retriever** `financial_facts_v1`: one document in the `Tools` collection.
+### 1. Load the facts and link them into the graph
+
+```python
+METRICS = {"Revenue": (["Revenues", "RevenueFromContractWithCustomer...", ...], "total revenue, net sales, ..."), ...}  # ln:26
+for doc in db.aql.execute("FOR d IN SEC10K_py_Documents ... FILTER CONTAINS(title, ' Form 10-K, ') ..."):  # ln:100
+    sec_facts = json.load(urllib.request.urlopen(request))["facts"]["us-gaap"]   # ln:106  SEC XBRL API
+    found = annual_value(sec_facts, tags, end)                                   # ln:109  the figure for that fiscal year
+db.collection("FinancialFacts").insert_many(facts, overwrite_mode="update")      # ln:120
+db.collection("ReportedIn").insert_many(edges, overwrite_mode="update")          # ln:121  fact -> its 10-K
+```
+
+Ten key figures per company (revenue, net income, capex, R&D, cash, ...) from SEC's XBRL API, for the fiscal year of each 10-K in the graph: 67 facts in all. Companies tag the same idea differently (Apple "net sales", Alphabet "revenues"), so `METRICS` lists the tags to try plus everyday synonyms. Each fact gets a `ReportedIn` edge to its 10-K in `SEC10K_py_Documents`. Like step 1, this needs `MY_EMAIL` in `.env`: the SEC (not Arango) asks every caller for a contact email.
+
+### 2. Embed them with the project's model
+
+```python
+ai.communication.send_request("post", ".../v1/embed-field-in-collection",      # ln:161
+                              data={"collection": "FinancialFacts", "field": "text"})
+```
+
+AutoGraph embeds each fact's `text` with the same model as the rest of the graph, and adds a vector index.
+
+### 3. Register the custom retriever
+
+```python
+TOOL = {"_key": "financial_facts_v1", "tool_type": "custom_retriever", "description": ..., "config": {...}}  # ln:44
+db.collection("Tools").insert(TOOL, overwrite=True)                             # ln:168
+```
+
+### 4. Ask, and compare with step 4
+
+```python
+ai.communication.send_request("post", ".../v1/graphrag-query",                  # ln:127
+    data={"query": question, "query_type": 4, "custom_tools": ["financial_facts_v1"], ...})  # ln:128
+retriever.ask(question, query_type=QueryType.UNIFIED, ...)                      # ln:135  the step-4 way
+```
+
+The SDK's `ask()` doesn't support custom queries yet, so `ask_custom()` (ln:125) calls the retriever's REST endpoint. With no arguments, the step asks each sample question both ways, side by side (ln:170).
 
 ## What a custom retriever is
 
 **Not a new container.** It's a recipe, stored as a document, that the retriever from step 4 runs. The recipe has three parts:
+
+```python
+"description": "Exact reported financial figures ... Best for questions asking how much ...",   # ln:46
+"collection": "FinancialFacts",                                                  # ln:52
+"search_modes": [{"type": "lexical", ...}, {"type": "semantic", ...}],          # ln:53
+"template": "LET facts = (FOR n IN @nodes RETURN DOCUMENT(n)) ... SORT f.value DESC ...",  # ln:57
+```
 
 - a `collection` to search, with `search_modes`: keywords (BM25) and/or vectors,
 - an AQL `template` that receives the hits as `@nodes`. Ours ranks the companies per metric (LLMs are unreliable at sorting numbers) and walks `ReportedIn` to the source 10-K,

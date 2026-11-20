@@ -97,7 +97,9 @@ def load_facts(db):
             db.create_collection(name, edge=edge)
 
     facts, edges = [], []
-    for doc in db.aql.execute(f"FOR d IN {PROJECT_NAME}_Documents RETURN {{id: d._id, partition: d.partition_id, title: FIRST(SPLIT(d.content, '\\n'))}}"):
+    for doc in db.aql.execute(f"""FOR d IN {PROJECT_NAME}_Documents LET title = FIRST(SPLIT(d.content, '\\n'))
+                                  FILTER CONTAINS(title, ' Form 10-K, ')   // only the 10-Ks, not the other filings
+                                  RETURN {{id: d._id, partition: d.partition_id, title}}"""):
         company, ticker, end = re.match(FILING_TITLE, doc["title"]).groups()  # the title line step 1 wrote
         url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{CIKS[ticker]:010d}.json"
         request = urllib.request.Request(url, headers={"User-Agent": f"{SEC_USER_AGENT} {os.environ['MY_EMAIL']}"})  # SEC asks for a contact email

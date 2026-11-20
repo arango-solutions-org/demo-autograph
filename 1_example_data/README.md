@@ -7,7 +7,7 @@ cd demos/autograph/1_example_data
 source _run.sh
 ```
 
-`main.py` checks your settings, downloads the fiscal-2025 10-Ks, converts them to Markdown, then shows what it produced. This folder holds only code: everything it downloads or writes goes in `../data/`. The files land in `../data/10k_markdown/`, and step 2 uploads every file in that folder.
+`main.py` checks your settings, downloads the fiscal-2025 10-Ks plus the latest 8-Ks, proxy statement (DEF 14A), insider trades (Form 4) and SC 13Ds, converts each to Markdown, then shows what it produced. This folder holds only code: everything it downloads or writes goes in `../data/`. The files land in `../data/sec_markdown/`, and step 2 uploads every file in that folder.
 
 **First, it checks your settings.** Every step reads them from `autograph/.env`:
 
@@ -59,8 +59,8 @@ The token count is the budget for step 3. At roughly 4 characters per token, the
 
 ## Try it
 
-- Open `../data/10k_markdown/AAPL_FY2025_10-K.md` and search for `Item 1A`: that's the risk factors section the LLM will read.
-- More years: `source _run.sh years=2023,2024` adds two more years per company. **Every file in `10k_markdown/` is uploaded in step 2**, so expect more cost and time in step 3.
+- Open `../data/sec_markdown/AAPL_FY2025_10-K.md` and search for `Item 1A`: that's the risk factors section the LLM will read.
+- More years: `source _run.sh years=2023,2024` adds two more years per company. **Every file in `sec_markdown/` is uploaded in step 2**, so expect more cost and time in step 3.
 - Other companies: edit `COMPANIES` in `main.py`. Any ticker that files 10-Ks works.
 
 **Next:** [step 2](../2_corpus_graph/) uploads these files and builds the corpus graph.

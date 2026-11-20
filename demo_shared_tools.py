@@ -23,8 +23,8 @@ EMBEDDING_MODEL = "text-embedding-3-small"    # text -> vectors; must be the sam
 ANSWER_STYLE = "Answer in at most 150 words." # extra instructions sent with every question (steps 4, 5)
 SEC_USER_AGENT = "Arango AutoGraph demo"      # how we introduce ourselves to SEC EDGAR (plus MY_EMAIL)
 
-DATA_DIR = ROOT / "data"                      # generated data: raw SEC downloads + Markdown 10-Ks
-FILINGS_DIR = DATA_DIR / "10k_markdown"       # the Markdown 10-Ks: written by step 1, uploaded by step 2
+DATA_DIR = ROOT / "data"                      # generated data: raw SEC downloads + Markdown files
+FILINGS_DIR = DATA_DIR / "sec_markdown"       # one Markdown file per filing: written by step 1, uploaded by step 2
 
 # Title line step 1 puts on every 10-K, e.g. "# Apple Inc. (AAPL) Form 10-K, fiscal year ended 2025-09-27"
 FILING_TITLE = r"# (.+) \((\w+)\) Form 10-K, fiscal year ended (\d{4}-\d{2}-\d{2})"  # -> company, ticker, year end

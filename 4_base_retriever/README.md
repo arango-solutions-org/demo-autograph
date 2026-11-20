@@ -20,9 +20,43 @@ A second service, in its own container, that turns a question into an answer. It
 | **GLOBAL** | the community reports from step 3 | themes across all the filings |
 | **UNIFIED** | vector search over chunks, plus graph context | anything: the default |
 
+## What `main.py` does, in order
+
+### 1. Deploy the retriever (or reuse the one running)
+
+```python
+if not project.autorag.list():                                          # ln:42
+    project.autorag.deploy(chat_model="gpt-5.4-mini", embedding_model="text-embedding-3-small",  # ln:45
+                           chat_secret_profile_id=..., embedding_secret_profile_id=..., ...)
+retriever = project.autorag.list()[0]                                   # ln:48
+retriever.wait_until_ready(timeout=600)                                 # ln:49
+```
+
+It reuses the OpenAI key stored in step 2, and **must** use the same embedding model as AutoGraph: questions are compared with the vectors built in steps 2 and 3.
+
+### 2. Pick a mode
+
+```python
+MODES = {"local": QueryType.LOCAL, "global": QueryType.GLOBAL, "unified": QueryType.UNIFIED}  # ln:17
+```
+
+### 3. Ask
+
+```python
+answer = retriever.ask(question, query_type=MODES[mode],               # ln:37
+                       response_instructions="Answer in at most 150 words.", show_citations=False)
+answer.result, answer.run_id                                            # ln:38
+```
+
+One call per question. With no arguments, the step asks one sample question per mode (`SAMPLE_QUESTIONS`, ln:22).
+
 ## For scripts and LLM agents
 
-`ask` prints only the answer on stdout, and everything else goes to stderr. With `--json`:
+```python
+print(json.dumps({"question": ..., "mode": ..., "answer": ..., "run_id": ...}))  # ln:55
+```
+
+`ask` prints only the answer on stdout. With `--json`:
 
 ```json
 {"question": "What were Apple's total net sales in fiscal 2025?", "mode": "unified",

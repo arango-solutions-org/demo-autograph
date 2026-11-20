@@ -15,7 +15,7 @@ Takes about a minute (more if the platform has to download the AutoGraph image f
 ### 1. Create the database
 
 ```python
-sys_db.create_database("sec_filings_py")
+sys_db.create_database("sec_filings_py")  # ln:56
 ```
 
 A **database** is ArangoDB's unit of isolation: collections, graphs, users' permissions and AI Suite projects all live inside one. Only the `_system` database can create others. Everything this demo builds goes into `sec_filings_py`, so step 6 can remove it all in one go.
@@ -23,7 +23,7 @@ A **database** is ArangoDB's unit of isolation: collections, graphs, users' perm
 ### 2. Create the AI Suite project
 
 ```python
-ai.project.create(project_name="SEC10K_py", project_type="autograph", ...)
+ai.project.create(project_name="SEC10K_py", project_type="autograph", ...)  # ln:66
 ```
 
 A **project** is the AI Suite's container for one knowledge base: its uploaded files, its services, and the collections they write. Every collection it creates is named `SEC10K_py_...`, so several projects can share one database. `ai` is the SDK client (`ArangoAIClient`): it signs in with your user and password, keeps a token, and is bound to our database.
@@ -31,7 +31,7 @@ A **project** is the AI Suite's container for one knowledge base: its uploaded f
 ### 3. Store the OpenAI key as a secret profile
 
 ```python
-ai.secret_profile.create(name="SEC10K_py-openai", secret=os.environ["OPENAI_API_KEY"], provider="openai")
+ai.secret_profile.create(name="SEC10K_py-openai", secret=os.environ["OPENAI_API_KEY"], provider="openai")  # ln:76
 ```
 
 AutoGraph and the retriever call OpenAI **from inside the platform**, not from your laptop. Rather than hand them your key, you send it once to the control plane. It stores the key encrypted and gives back a **profile ID**, and from then on the services are told "use profile X". The key never travels again, and you can rotate it in one place.
@@ -39,7 +39,7 @@ AutoGraph and the retriever call OpenAI **from inside the platform**, not from y
 ### 4. Upload the filings
 
 ```python
-ai.files.upload_files(files, scope=["SEC10K_py", "annual_reports"])
+ai.files.upload_files(files, scope=["SEC10K_py", "annual_reports"])  # ln:85
 ```
 
 Files go to the platform's **File Manager**, under a **scope**: a path of labels, here `[project, category]`. The **category** (`annual_reports`) is how AutoGraph finds them later ("build category `annual_reports`"). A project can have several categories, for example contracts next to tickets, and each becomes its own corpus *module*.
@@ -49,7 +49,7 @@ Uploading a name that already exists stores a *new version* of that file, so the
 ### 5. Deploy the AutoGraph service
 
 ```python
-project.autograph.deploy(chat_model="gpt-5.4-mini", embedding_model="text-embedding-3-small",
+project.autograph.deploy(chat_model="gpt-5.4-mini", embedding_model="text-embedding-3-small",  # ln:92
                          chat_secret_profile_id=..., embedding_secret_profile_id=..., ...)
 ```
 
@@ -60,7 +60,7 @@ AutoGraph is not a library on your laptop. It's a **service**: the control plane
 ### 6. Build the corpus graph
 
 ```python
-project.autograph.corpus_build(["annual_reports"], incremental=False)
+project.autograph.corpus_build(["annual_reports"], incremental=False)  # ln:104
 ```
 
 AutoGraph:
@@ -73,7 +73,7 @@ AutoGraph:
 ### 7. Choose a strategy per cluster, then correct it
 
 ```python
-project.autograph.strategize(["annual_reports"])
+project.autograph.strategize(["annual_reports"])  # ln:114
 ```
 
 The **strategizer** has an LLM read each cluster and write a **strategy** for it (one document in `SEC10K_py_rags`):
@@ -91,17 +91,29 @@ The **strategizer** has an LLM read each cluster and write a **strategy** for it
 
 Each is a reasonable reading of *some* part of a 10-K, because the strategizer samples the text and a 10-K is half financial statements. None includes COMPANY or PERSON, and none is stable. A graph built on run 1's types could not answer "who does NVIDIA compete with?".
 
-The strategy is only a **proposal**: a document in the database, written before any extraction money is spent. `main.py` replaces the entity types with a list that matches the questions we want to ask:
+The strategy is only a **proposal**: a document in the database, written before any extraction money is spent. Entity types (aka ontology) can be supplied in `main.py`, or if left `None`, AutoGraph will automatically discover and build an ontology:
 
 ```python
-ENTITY_TYPES = ["COMPANY", "PERSON", "PRODUCT", "TECHNOLOGY", "BUSINESS_SEGMENT", "MARKET",
-                "RISK_FACTOR", "REGULATION", "LEGAL_PROCEEDING", "LOCATION", "FINANCIAL_METRIC",
-                "STRATEGIC_INITIATIVE"]
+ENTITY_TYPES = None  # or ["COMPANY", "PERSON", "PRODUCT", ...] to replace the strategizer's proposed ontology   # ln:15
 ```
 
-The SDK has no call for this yet, so `set_entity_types()` uses AutoGraph's REST endpoint, `PATCH <autograph>/v1/rag-strategizer/strategy/<cluster_id>`, through the SDK's signed-in connection. It answers `409` while an import is running.
+The SDK has no call for this yet, so `main.py` uses AutoGraph's REST endpoint through the SDK's signed-in connection. It answers `409` while an import is running.
+
+```python
+for s in project.autograph.strategies().strategies:                    # ln:117
+    if ENTITY_TYPES and s.strategy_type == "FullGraphRAG":             # ln:118
+        ai.communication.send_request("patch", ".../v1/rag-strategizer/strategy/<cluster_id>",   # ln:120
+                                      data={"strategy_type": ..., "entity_types": ENTITY_TYPES})
+```
 
 ### 8. Review
+
+```python
+review(db)                                                             # ln:124 (defined at ln:19)
+db.aql.execute("FOR s IN SEC10K_py_sources FOR d IN 1 OUTBOUND s SEC10K_py_corpus_relations ...")  # ln:23  file -> cluster
+db.aql.execute("FOR e IN SEC10K_py_similarities SORT e.rrf_score DESC LIMIT 5 ...")              # ln:31  most similar pairs
+db.aql.execute("FOR r IN SEC10K_py_rags ...")                                                     # ln:38  strategy per cluster
+```
 
 All of the above is ordinary ArangoDB data, so the review is a few AQL queries. Real output:
 
@@ -146,6 +158,6 @@ To see it yourself, open the web UI → database `sec_filings_py` → **Graphs**
 ## Try it
 
 - **Change the ontology.** Edit `ENTITY_TYPES`, then run `source _run.sh` again *before* step 3. Set it to `None` to keep the strategizer's proposal and compare the graph you get.
-- **Add documents later.** Put more files in `../data/10k_markdown/` and run this step again: it uploads only the new ones and adds them with `incremental=True`.
+- **Add documents later.** Put more files in `../data/sec_markdown/` and run this step again: it uploads only the new ones and adds them with `incremental=True`.
 
 **Next:** [step 3](../3_knowledge_graph/) has the LLM read every chunk and build the knowledge graph.

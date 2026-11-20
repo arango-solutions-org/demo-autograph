@@ -10,8 +10,10 @@ __pycache__/
 
 # Downloaded and generated data (rebuild with step 1)
 data/sec-edgar-filings/
-data/10k_markdown/
+data/sec_markdown/
 
 # OS
 .DS_Store
 .vscode/
+# Personal presenter notes (filming quick reference)
+docs/presenter_guides/
