@@ -7,15 +7,22 @@ Step 0 (optional): check your machine before a local install, and check the plat
 
 _run.sh runs `check`, then Arango's official installer, then `save-env` and `verify`.
 """
-import os, sys, shutil, socket, subprocess, fupi
-from demo_shared_tools import ROOT, URL, USER, connect_db, connect_ai
+import os, sys, shutil, socket, subprocess, urllib3, fupi
+from arango import ArangoClient
+from arango_ai_sdk import ArangoAIClient
+from dotenv import dotenv_values
+from pathlib import Path
 
-ENV_FILE = ROOT / ".env"
+# Not `import setup`: it insists on the OpenAI key and email, which step 0 doesn't need yet.
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 LOCAL_ENV = """# Written by step 0 for the local platform it installed.
 ARANGO_URL=https://127.0.0.1:8529
 ARANGO_USERNAME=root
 ARANGO_PASSWORD=test
-ARANGO_VERIFY_TLS=false
+
+# Fill these in before step 1 (both required):
+OPENAI_API_KEY=
+MY_EMAIL=
 """
 
 
@@ -59,11 +66,18 @@ def save_env():
 
 def verify():
     """Is the database answering? Is the AI Suite control plane answering?"""
-    print(f"Connecting to {URL} as {USER} ...")
-    print(f"  ok    ArangoDB {connect_db('_system').version()} is answering")
-    connect_ai("_system").communication.send_request("get", "/_platform/acp/v1/secrets")  # any cheap read
+    env = dotenv_values(ENV_FILE) if ENV_FILE.is_file() else {}
+    url, user = env.get("ARANGO_URL") or "https://127.0.0.1:8529", env.get("ARANGO_USERNAME") or "root"
+    password = env.get("ARANGO_PASSWORD") or "test"                     # defaults: the local install
+    verify_tls = "127.0.0.1" not in url and "localhost" not in url       # a local install uses a self-signed certificate
+    urllib3.disable_warnings()                                           # no "unverified HTTPS" warning on every request
+    print(f"Connecting to {url} as {user} ...")
+    db = ArangoClient(hosts=url, verify_override=verify_tls).db("_system", username=user, password=password)
+    print(f"  ok    ArangoDB {db.version()} is answering")
+    ai = ArangoAIClient(url, user, password, "_system", verify=verify_tls)
+    ai.communication.send_request("get", "/_platform/acp/v1/secrets")  # any cheap read
     print("  ok    the AI Suite control plane is answering")
-    print("\nReady for step 1 (it asks for your OpenAI key and email if .env doesn't have them).")
+    print(f"\nReady for step 1. Make sure {ENV_FILE} has your OPENAI_API_KEY and MY_EMAIL.")
 
 
 {"check": check, "save-env": save_env, "verify": verify}[sys.argv[1]]()

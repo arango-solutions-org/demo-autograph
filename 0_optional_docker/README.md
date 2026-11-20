@@ -49,13 +49,12 @@ kubectl get pods -n arango -w
 
 ## After installing
 
-The web UI is at **https://127.0.0.1:8529/ui/**. Log in as `root` with password `test`, which are local-only defaults. Your browser will warn about the self-signed certificate, so accept it. For the same reason, the `.env` needs `ARANGO_VERIFY_TLS=false`. Step 0 writes these lines for you; add your OpenAI key and email:
+The web UI is at **https://127.0.0.1:8529/ui/**. Log in as `root` with password `test`, which are local-only defaults. Your browser will warn about the self-signed certificate, so accept it. For the same reason, the demo skips certificate checks for a `127.0.0.1` URL. Step 0 writes these lines for you; add your OpenAI key and email:
 
 ```bash
 ARANGO_URL=https://127.0.0.1:8529
 ARANGO_USERNAME=root
 ARANGO_PASSWORD=test
-ARANGO_VERIFY_TLS=false
 OPENAI_API_KEY=sk-...
 MY_EMAIL=you@example.com   # for the SEC, not Arango (see the main README)
 ```

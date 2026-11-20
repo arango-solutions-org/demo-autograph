@@ -8,16 +8,17 @@ source _run.sh            # shows what exists, then asks before each deletion
 source _run.sh --remove_all   # no questions: delete everything, including a local platform
 ```
 
-Real output:
+It asks both questions first, then deletes:
 
 ```text
-On https://<your-deployment>:8529: database `sec_filings_py` exists, secret profile `SEC10K_py-openai` exists
+On https://<your-deployment>:8529: database `demo_sec_filing` exists, 82 uploaded files, secret profile `openai_demo` exists
 Delete all graphs / data from the arango-platform? [Y/n] y
+Delete the whole local platform (kind cluster `arango-platform`)? [y/N] n
 - undeployed the services
-- deleted project `SEC10K_py`
-- deleted 7 uploaded files
-- dropped database `sec_filings_py`
-- deleted secret profile `SEC10K_py-openai`
+- deleted project `sec_filings`
+- deleted 82 uploaded files in ['sec_filings', 'sec_filings']
+- dropped database `demo_sec_filing`
+- deleted secret profile `openai_demo`
 Data clean. To build it all again, start over at step 2.
 ```
 
@@ -37,7 +38,7 @@ The demo created things in five different places (see [What runs where](../READM
 
 The uploaded files are not in the database. They're in the File Manager, so **dropping the database does not delete them**. Worse, AutoGraph *locks* every file once it's part of a built corpus (`safe_to_delete: false`), and a plain delete skips locked files without failing.
 
-If they're left behind and you later create a project with the same name and category, AutoGraph finds the old files next to the new ones and builds them all. We hit exactly that while writing this demo: a rebuild showed 9 documents instead of 7, with two older reports that should have been deleted. The teardown therefore unlocks the scope first (`POST .../rag-input/safe-to-delete-scope`), then deletes it, and reports how many files were deleted or are still locked.
+If they're left behind and you later create a project with the same name and category, AutoGraph finds the old files next to the new ones and builds them all. We hit exactly that while writing this demo: a rebuild showed 9 documents instead of 7, with two older reports that should have been deleted. The teardown therefore lists every uploaded file of the demo database, in any category and even after the database is gone. For each scope it unlocks the files (`POST .../rag-input/safe-to-delete-scope`), deletes them, and warns if any are still locked or failed.
 
 ### Why REST calls?
 
@@ -62,7 +63,7 @@ The default is **no**, so pressing Enter keeps the platform running with an empt
 ## Start over
 
 ```bash
-cd ../2_corpus_graph && source _run.sh
+cd ../1_example_data && source _run.sh      # then steps 2, 3, 4 and 5
 ```
 
-Each step checks what exists first, so you can also rebuild just part of it. For example, run steps 2 and 3 again after changing `ENTITY_TYPES`.
+Every run of the demo starts from this teardown, so each run is clean and predictable. To try a change, such as different `ENTITY_TYPES` or more `YEARS`, tear down, then run steps 1 to 5 again.

@@ -7,7 +7,7 @@ flowchart LR
         subgraph CTRL["always running"]
             ACP["control plane (ACP)<br/>projects · secret profiles<br/>starts &amp; stops services"]
             FM["File Manager<br/>uploaded files, per scope"]
-            DB[("ArangoDB<br/>database sec_filings_py<br/>corpus graph · knowledge graph<br/>FinancialFacts · Tools · query log")]
+            DB[("ArangoDB<br/>database demo_sec_filing<br/>corpus graph · knowledge graph<br/>FinancialFacts · Tools · query log")]
         end
         subgraph SVC["started per project, by the demo"]
             AG["AutoGraph pod<br/>steps 2–3: corpus build,<br/>strategizer, orchestration"]

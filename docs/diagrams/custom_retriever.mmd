@@ -8,9 +8,9 @@ flowchart LR
     end
     L --> ANS(["answer:<br/>1. Amazon $716,924M<br/>2. Apple $416,161M …"])
 
-    subgraph DB["ArangoDB · sec_filings_py"]
+    subgraph DB["ArangoDB · demo_sec_filing"]
         TOOLS[("Tools")]
-        FF[("FinancialFacts")] -- ReportedIn --> DOCS[("SEC10K_py_Documents<br/>(knowledge graph)")]
+        FF[("FinancialFacts")] -- ReportedIn --> DOCS[("sec_filings_Documents<br/>(knowledge graph)")]
     end
     T -.-> TOOLS
     S -.-> FF

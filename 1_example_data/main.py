@@ -1,68 +1,54 @@
 """
 Step 1: get the EXAMPLE DATA: SEC filings of the "Magnificent 7".
 
-Asks for any missing settings (saved to ../.env), downloads each company's filings from
-SEC EDGAR, converts each one to a clean Markdown file, then shows what's in those files.
-
-    python main.py                   10-Ks for fiscal year 2025 (the demo), plus the latest other filings
-    python main.py years=2023,2024   10-Ks for other fiscal years (files already downloaded are kept)
+Downloads each company's filings from SEC EDGAR, converts each one to a clean Markdown file,
+then shows what's in those files. Every form is handled the same way: for each year in YEARS,
+the newest N filings of each form in FORMS that report on that year.
 
 Everything it writes goes in ../data/:
     ../data/sec-edgar-filings/   raw downloads (the full SEC submission of each filing)
     ../data/sec_markdown/        one .md file per filing  <- step 2 uploads these
 """
 # The sec-edgar-downloader package is a thin wrapper around the SEC's own EDGAR API.
-import os, re, sys, getpass, fupi
+import re, sys, fupi
 from bs4 import BeautifulSoup
 from markdownify import markdownify
 from sec_edgar_downloader import Downloader
-from demo_shared_tools import ROOT, DATA_DIR, FILINGS_DIR, SEC_USER_AGENT, heading
+import setup as my  # demo settings, and your settings from .env
 
 COMPANIES = ["MSFT", "AAPL", "GOOGL", "AMZN", "META", "TSLA", "NVDA"]
-FISCAL_YEAR = 2025     # the 10-Ks the demo is built on
-OTHER_FORMS = {        # form: how many of the latest to download, per company
-    "8-K": 5,          # material events (M&A, leadership changes, product announcements)
+YEARS = [2025]         # the years the filings report on (their "period of report"); add more (e.g. 2024) for a bigger graph
+FORMS = {              # form: how many to keep per company, per year (the newest ones)
+    "10-K": 1,         # annual report: business, risks, financial statements
+    "8-K": 5,          # material events (M&A, leadership changes, earnings releases)
     "DEF 14A": 1,      # proxy statement: we keep only its ballot (proposals + the board's FOR/AGAINST recommendation)
     "4": 5,            # insider transactions (small XML files)
-    "SC 13D": 3,       # beneficial ownership over 5% by an activist holder
 }
 FORM4_CODES = {"P": "open-market purchase", "S": "open-market sale", "A": "grant or award", "M": "option exercise",
                "F": "shares withheld for tax", "G": "gift", "C": "conversion"}  # Form 4 transaction codes, in words
-RAW_DIR = DATA_DIR / "sec-edgar-filings"  # the downloader names this subfolder itself
+RAW_DIR = my.DATA_DIR / "sec-edgar-filings"  # the downloader names this subfolder itself
 sys.setrecursionlimit(50_000)             # some proxy statements (DEF 14A) nest their HTML very deeply
 CHUNK_TOKENS = 1_200                      # AutoGraph's chunk size in step 3 (100 tokens overlap)
-arg = next((a for a in sys.argv[1:] if a.startswith("years=")), "")
-YEARS = [int(y) for y in arg.removeprefix("years=").split(",")] if arg else [FISCAL_YEAR]
-
-# Settings every step needs: (key, question, default). Missing ones are asked for and saved to ../.env
-SETTINGS = [
-    ("ARANGO_URL", "Arango platform URL", "https://127.0.0.1:8529"),  # step 0's local install
-    ("ARANGO_USERNAME", "Arango username", "root"),
-    ("ARANGO_PASSWORD", "Arango password (local install: test)", ""),
-    ("OPENAI_API_KEY", "your OpenAI API key (AutoGraph and the retrievers call OpenAI with it)", ""),
-    ("MY_EMAIL", "your email, for the SEC (not Arango): needed to download filings", ""),
-]
-
-heading("Check your settings", f"Every step reads them from {ROOT / '.env'}.")
-for key, question, default in SETTINGS:
-    if not os.getenv(key):
-        ask = getpass.getpass if key in ("ARANGO_PASSWORD", "OPENAI_API_KEY") else input  # hide secrets
-        os.environ[key] = ask(f"  {question} [{default}]: ").strip() or default
-        with open(ROOT / ".env", "a") as f:
-            f.write(f"{key}={os.environ[key]}\n")
-            if key == "ARANGO_URL" and "127.0.0.1" in os.environ[key]:
-                f.write("ARANGO_VERIFY_TLS=false\n")  # the local install uses a self-signed certificate
 
 
-def header_value(raw, field):
-    """One field of the plain-text SEC header, e.g. 'COMPANY CONFORMED NAME'."""
-    return re.search(rf"{field}:\s*(.+)", raw).group(1).strip()
+def header_date(raw, field):
+    """A date from the SEC header as YYYY-MM-DD, or None if the filing doesn't have that field."""
+    found = re.search(rf"{field}:\s*(\d{{8}})", raw[:5000])
+    return f"{found[1][:4]}-{found[1][4:6]}-{found[1][6:]}" if found else None
 
 
-def downloaded_10ks(ticker):
-    """{fiscal year: full-submission.txt} of the 10-Ks already downloaded for a company."""
-    return {int(header_value(f.read_text(errors="ignore")[:5000], "CONFORMED PERIOD OF REPORT")[:4]): f
-            for f in (RAW_DIR / ticker / "10-K").glob("*/full-submission.txt")}
+def filings(ticker, form, year):
+    """The downloaded filings of one form that report on `year`, newest first: [(period, filed, full-submission.txt)].
+    A filing's period is its "period of report" (a 10-K's fiscal year end, an 8-K's event date, a Form 4's trade date),
+    or its filing date if it has none."""
+    found = []
+    for f in (RAW_DIR / ticker / form).glob("*/full-submission.txt"):
+        raw = f.read_text(errors="ignore")[:5000]                     # the header is at the top
+        filed = header_date(raw, "FILED AS OF DATE")
+        period = header_date(raw, "CONFORMED PERIOD OF REPORT") or filed
+        if period.startswith(str(year)):
+            found.append((period, filed, f))
+    return sorted(found, key=lambda x: x[1], reverse=True)
 
 
 def documents(raw, *types):
@@ -131,52 +117,45 @@ def voting_recommendations(markdown):
     return "\n".join(out)
 
 
-# 1. Download (the SEC asks for a contact email, not credentials)
-heading("Download the filings", f"10-Ks for fiscal year {', '.join(map(str, YEARS))}, plus the latest "
-        f"{', '.join(OTHER_FORMS)}, for {len(COMPANIES)} companies, into {RAW_DIR}.")
-dl = Downloader(SEC_USER_AGENT, os.environ["MY_EMAIL"], DATA_DIR)
+# 1. Download. EDGAR can only filter by filing date, so fetch everything filed from January of the year to
+#    April of the next (a December year-end 10-K is filed by early March), then pick by period in step 2.
+my.heading("Download the filings", f"{', '.join(f'{n} {form}' for form, n in FORMS.items())} per company, "
+           f"reporting on {', '.join(map(str, YEARS))}, into {RAW_DIR}.")
+dl = Downloader(my.SEC_USER_AGENT, my.MY_EMAIL, my.DATA_DIR)  # the SEC asks for a contact email, not credentials
 for ticker in COMPANIES:
-    if not all(y in downloaded_10ks(ticker) for y in YEARS):
-        print(f"   + {ticker}: downloading 10-Ks filed since {min(YEARS)} ...")
-        dl.get("10-K", ticker, after=f"{min(YEARS)}-01-01")  # a fiscal-year-Y report is filed in Y or early Y+1
-    for form, limit in OTHER_FORMS.items():
-        if not (RAW_DIR / ticker / form).exists():           # skip forms already downloaded
-            print(f"   + {ticker}: downloading the latest {limit} {form} ...")
-            dl.get(form, ticker, limit=limit)
+    for form, n in FORMS.items():
+        for year in YEARS:
+            if len(filings(ticker, form, year)) < n:                  # skip what's already downloaded
+                print(f"   + {ticker}: downloading {form} filed {year}-01-01 to {year + 1}-04-30 ...")
+                dl.get(form, ticker, after=f"{year}-01-01", before=f"{year + 1}-04-30")
 
 
-# 2. Convert each filing to one Markdown file, with a title line naming company, ticker and form.
-#    The 10-K title also carries the fiscal year end: step 5 reads it back (FILING_TITLE in demo_shared_tools.py).
-heading("Convert them to Markdown", f"One file per filing, into {FILINGS_DIR}.")
-FILINGS_DIR.mkdir(parents=True, exist_ok=True)
+# 2. Convert the newest N of each form and year to one Markdown file each, with a title line naming the
+#    company, ticker, form and dates. Step 5 reads the 10-K titles back (FILING_TITLE in step 5).
+my.heading("Convert them to Markdown", f"One file per filing, into {my.FILINGS_DIR}.")
+my.FILINGS_DIR.mkdir(parents=True, exist_ok=True)
+for old in my.FILINGS_DIR.glob("*.md"):
+    old.unlink()                                                      # start clean: the folder holds exactly this selection
 for ticker in COMPANIES:
-    tenks = downloaded_10ks(ticker)
-    for year in YEARS:
-        raw = tenks[year].read_text(errors="ignore")
-        company = header_value(raw, "COMPANY CONFORMED NAME")
-        period = header_value(raw, "CONFORMED PERIOD OF REPORT")      # e.g. 20250927
-        title = f"# {company} ({ticker}) Form 10-K, fiscal year ended {period[:4]}-{period[4:6]}-{period[6:]}"
-        body = html_to_markdown(documents(raw, "10-K")[0])            # the 10-K itself, not its ~100 exhibits
-        (FILINGS_DIR / f"{ticker}_FY{period[:4]}_10-K.md").write_text(title + "\n\n" + body)
-
-    for form in OTHER_FORMS:
-        for filing in sorted((RAW_DIR / ticker / form).glob("*/full-submission.txt")):
-            raw = filing.read_text(errors="ignore")
-            filed = header_value(raw, "FILED AS OF DATE")             # e.g. 20260430
-            title = f"# {company} ({ticker}) Form {form}, filed {filed[:4]}-{filed[4:6]}-{filed[6:]}"
-            if form == "4":
-                body = form4_to_markdown(documents(raw, "4")[0])
-            elif form == "DEF 14A":                                   # only the ballot: ~0.5K tokens instead of ~110K
-                body = voting_recommendations(html_to_markdown(documents(raw, form)[0]))
-            else:                                                     # an 8-K's substance is its press release (EX-99)
-                body = "\n\n".join(html_to_markdown(d) for d in documents(raw, form, "EX-99"))
-            accession = filing.parent.name[-6:]                       # tells apart filings made on the same day
-            (FILINGS_DIR / f"{ticker}_{form.replace(' ', '')}_{filed}_{accession}.md").write_text(title + "\n\n" + body)
+    for form, n in FORMS.items():
+        for year in YEARS:
+            for period, filed, filing in filings(ticker, form, year)[:n]:
+                raw = filing.read_text(errors="ignore")
+                company = re.search(r"(?:ISSUER|SUBJECT COMPANY|FILER):.*?COMPANY CONFORMED NAME:\s*([^\n]+)", raw, re.S)[1].strip()
+                title = f"# {company} ({ticker}) Form {form}, period of report {period}, filed {filed}"
+                if form == "4":                                       # per-form clean-up, to get readable text
+                    body = form4_to_markdown(documents(raw, "4")[0])
+                elif form == "DEF 14A":                               # only the ballot: ~0.5K tokens instead of ~110K
+                    body = voting_recommendations(html_to_markdown(documents(raw, form)[0]))
+                else:                                                 # the filing itself, plus any press release (EX-99)
+                    body = "\n\n".join(html_to_markdown(d) for d in documents(raw, form, "EX-99"))
+                name = f"{ticker}_{form.replace(' ', '')}_{period}_{filing.parent.name[-6:]}.md"  # accession: tells same-day filings apart
+                (my.FILINGS_DIR / name).write_text(title + "\n\n" + body)
 
 
 # 3. Inspect what AutoGraph will receive
-files = sorted(FILINGS_DIR.glob("*.md"))
-heading("What step 2 will upload", f"Every file in {FILINGS_DIR}, with an estimate of the LLM's work in step 3.")
+files = sorted(my.FILINGS_DIR.glob("*.md"))
+my.heading("What step 2 will upload", f"Every file in {my.FILINGS_DIR}, with an estimate of the LLM's work in step 3.")
 print(f"\n  {'file':<36} {'title':<58} {'size':>7} {'~tokens':>9} {'~chunks':>8}")
 total_tokens = 0
 for f in files:
@@ -187,7 +166,7 @@ for f in files:
 print(f"\n  total: {len(files)} files, ~{total_tokens:,} tokens, ~{total_tokens // (CHUNK_TOKENS - 100):,} chunks for the LLM to read in step 3")
 
 # Every 10-K follows the same SEC template (Items 1 to 16)
-sample = next(f for f in files if f.name.endswith("_10-K.md"))
+sample = next(f for f in files if "_10-K_" in f.name)
 lines = sample.read_text().splitlines()
 outline = {}
 for line in lines:

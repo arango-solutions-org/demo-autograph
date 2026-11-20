@@ -2,9 +2,7 @@
 # Step 5: add a custom retriever for exact financial figures.
 #
 # Usage (from this folder):
-#   source _run.sh                                  load (or check) everything, then compare answers
-#   source _run.sh ask "QUESTION" [--json] [--compare]
-#   source _run.sh chat
+#   source _run.sh            load (or check) everything, then compare answers
 #
 # "source" (not "bash") leaves you in the activated venv afterwards.
 

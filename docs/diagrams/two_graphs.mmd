@@ -1,18 +1,18 @@
 flowchart TB
-    subgraph CORPUS["CORPUS GRAPH · SEC10K_py_CorpusGraph · 'which filings belong together?'"]
+    subgraph CORPUS["CORPUS GRAPH · sec_filings_CorpusGraph · 'which filings belong together?'"]
         direction LR
-        M["<b>modules</b><br/>one per category<br/><i>SEC10K_py_annual_reports</i>"]
+        M["<b>modules</b><br/>one per category<br/><i>sec_filings_sec_filings</i>"]
         DM["<b>domains</b><br/>clusters of similar documents"]
-        SRC["<b>sources</b><br/>one per uploaded file<br/><i>NVDA_FY2026_10-K.md</i>"]
+        SRC["<b>sources</b><br/>one per uploaded file<br/><i>NVDA_10-K_2025-01-26_000023.md</i>"]
         RAG["<b>rags</b><br/>strategy per cluster<br/><i>FullGraphRAG · entity types</i>"]
         M -- "HAS_CLUSTER" --> DM
         SRC -- "IN_DOMAIN" --> DM
         SRC -- "SIMILAR_TO" --> SRC
         DM -- "INGESTED_AS" --> RAG
     end
-    subgraph KNOW["KNOWLEDGE GRAPH · SEC10K_py_kg · 'who does what, with whom?'"]
+    subgraph KNOW["KNOWLEDGE GRAPH · sec_filings_kg · 'who does what, with whom?'"]
         direction LR
-        DOC["<b>Documents</b><br/>full 10-K text"]
+        DOC["<b>Documents</b><br/>full text of each filing"]
         CH["<b>Chunks</b><br/>~1,200-token passages + embedding"]
         EN["<b>Entities</b><br/><i>NVIDIA · AMD · DATA CENTER</i>"]
         CO["<b>Communities</b><br/>entity groups + LLM summary"]

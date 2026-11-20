@@ -3,7 +3,6 @@
 #
 # Usage (from this folder):
 #   source _run.sh            build (or check) everything, then print the review
-#   source _run.sh review     only print the review
 #
 # "source" (not "bash") leaves you in the activated venv afterwards.
 

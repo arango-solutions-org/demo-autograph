@@ -2,8 +2,7 @@
 # Step 1: get the example data, the 10-K annual reports of the Magnificent 7.
 #
 # Usage (from this folder):
-#   source _run.sh                    check settings, download fiscal 2025, convert, inspect
-#   source _run.sh years=2023,2024    the same for other fiscal years
+#   source _run.sh            check settings, download the filings, convert, inspect
 #
 # Everything it writes goes in ../data/.
 # "source" (not "bash") leaves you in the activated venv afterwards.

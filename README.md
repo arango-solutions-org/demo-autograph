@@ -1,12 +1,12 @@
 # From SEC Filings to a Knowledge Graph with Arango AutoGraph
 
-*A step-by-step guide: turn the fiscal-2025 annual reports of the "Magnificent 7" (Apple, Amazon, Alphabet, Meta, Microsoft, NVIDIA, Tesla) into a knowledge graph that people and LLMs can ask questions of.*
+*A step-by-step guide: turn the 2025 SEC filings of the "Magnificent 7" (Apple, Amazon, Alphabet, Meta, Microsoft, NVIDIA, Tesla) into a knowledge graph that people and LLMs can ask questions of.*
 
 You will start from seven public documents and end with:
 
 - a **corpus graph**: a map of the documents, saying which are alike and how each group should be processed,
 - a **knowledge graph**: about 16,000 companies, products, people, risks and figures, and the relationships between them, extracted from the text by an LLM,
-- a **retriever**: a service that answers questions from that graph, from a command line that people and LLM agents can both use,
+- a **retriever**: a service that answers questions from that graph,
 - a **custom retriever**: your own search recipe, which answers "how much" questions exactly, from structured financial data that lives in the same graph.
 
 You don't write extraction prompts, chunking code or a vector pipeline. **AutoGraph** and **AutoRAG**, part of the Arango AI Suite, do that work, and every result lands in ordinary ArangoDB collections you can query with AQL.
@@ -18,7 +18,7 @@ You don't write extraction prompts, chunking code or a vector pipeline. **AutoGr
 | 0 | [`0_optional_docker`](0_optional_docker/) | *Optional.* Install the platform on your laptop with Docker and kind. | ~10 min |
 | 1 | [`1_example_data`](1_example_data/) | Download the seven 10-K reports and convert them to Markdown. | ~1 min |
 | 2 | [`2_corpus_graph`](2_corpus_graph/) | Upload them, build the corpus graph, review and correct AutoGraph's plan. | ~1–5 min |
-| 3 | [`3_knowledge_graph`](3_knowledge_graph/) | Have the LLM turn the text into a knowledge graph. | 30–50 min |
+| 3 | [`3_knowledge_graph`](3_knowledge_graph/) | Have the LLM turn the text into a knowledge graph. | about 1 hour |
 | 4 | [`4_base_retriever`](4_base_retriever/) | Deploy the built-in retriever and ask it questions. | ~3 min |
 | 5 | [`5_custom_retriever`](5_custom_retriever/) | Add a custom retriever for exact financial figures. | ~1 min |
 | 6 | [`6_teardown`](6_teardown/) | Remove everything, so nothing keeps running. | ~1 min |
@@ -48,7 +48,7 @@ You don't write extraction prompts, chunking code or a vector pipeline. **AutoGr
 - **Python 3.12+** and `bash` or `zsh`.
 - **your email address**, for the SEC. See below.
 
-**Your credentials go in `autograph/.env`.** Every step looks for the nearest `.env` in its own folder or any folder above it. You don't have to write it by hand: step 0 saves the local platform's settings there, and step 1 asks for whatever is still missing (or creates the file with empty values for you to fill in). It looks like this:
+**Your credentials go in `autograph/.env`.** `setup.py` reads it for every step. Step 0 writes the local platform's settings there, with empty `OPENAI_API_KEY` and `MY_EMAIL` lines: **fill in those two yourself, both are required.** Any Arango setting left out defaults to step 0's local install. It looks like this:
 
 ```bash
 ARANGO_URL=https://<your-deployment>:8529
@@ -57,8 +57,6 @@ ARANGO_PASSWORD=...
 OPENAI_API_KEY=sk-...
 # your email, for the SEC (not Arango): see "Your email for the SEC" below
 MY_EMAIL=you@example.com
-# only for a local install with a self-signed certificate (step 0):
-# ARANGO_VERIFY_TLS=false
 ```
 
 **Your email for the SEC.** This is an SEC requirement, not an Arango one. The 10-K filings
@@ -79,9 +77,9 @@ Three conventions hold for every step:
 
 - **`source`, not `bash`.** It leaves you in the activated Python environment, so you can carry on with `python main.py ...` afterwards.
 - **One shared environment.** The first `_run.sh` creates `autograph/venv` and installs the demo's single `requirements.txt` (at the top of the demo folder) into it. Later steps reinstall only if that file has changed.
-- **Re-running is safe.** Every step first checks what already exists on the platform and does only the missing work. Run a step twice and the second run just reports that it's done.
+- **Start each run with a teardown.** Step 6 removes everything the demo created; steps 1 to 5 then build it fresh. Re-running a single step mostly works (step 2, for example, adds to the corpus graph it already built), but a teardown gives a clean, predictable run.
 
-Each step's `main.py` reads top to bottom. The settings every step shares (database and project names, the models) and the helpers they all use (loading `.env`, connecting, progress output) live once in [`demo_shared_tools.py`](demo_shared_tools.py), at the top of the demo folder.
+Each step's `main.py` reads top to bottom. The settings every step shares (database and project names, the models, your settings from `.env`) and two output helpers live once in [`setup.py`](setup.py), at the top of the demo folder. Each step does `import setup as my` and uses `my.ARANGO_DB_NAME`, `my.ARANGO_URL` and so on. All the Arango code (connecting, every SDK call and AQL query) is in the step's own `main.py`, so you see it where it runs.
 
 ---
 
@@ -97,9 +95,9 @@ The platform has two kinds of parts.
 
 | Part | What it does | In this demo |
 |---|---|---|
-| **ArangoDB** | The database. Every result of every step is stored here as ordinary collections and graphs. | database `sec_filings_py` |
-| **Control plane** (ACP) | Keeps the list of AI projects, stores secrets encrypted, and starts and stops the AI services. | project `SEC10K_py`, secret profile `SEC10K_py-openai` |
-| **File Manager** | Stores uploaded files, organized by *scope* (a path of labels). Files live here, **not** in the database. | the seven `.md` files, scope `[SEC10K_py, annual_reports]` |
+| **ArangoDB** | The database. Every result of every step is stored here as ordinary collections and graphs. | database `demo_sec_filing` |
+| **Control plane** (ACP) | Keeps the list of AI projects, stores secrets encrypted, and starts and stops the AI services. | project `sec_filings`, secret profile `openai_demo` |
+| **File Manager** | Stores uploaded files, organized by *scope* (a path of labels). Files live here, **not** in the database. | the seven `.md` files, scope `[sec_filings, sec_filings]` |
 | **Gateway** | Routes each request to the right part, so everything sits behind one URL and port. | `/_db/...` → database, `/autograph/<id>/...` and `/graphrag/retriever/<id>/...` → services |
 
 **Started per project.** The demo starts them, and step 6 stops them. Each is a container (a Kubernetes *pod*):
@@ -108,7 +106,7 @@ The platform has two kinds of parts.
 |---|---|---|
 | **AutoGraph** (steps 2–3) | The graph-building code: file parsing, document embedding, similarity search, clustering, the strategizer, and the orchestrator that runs imports. Its configuration: the chat and embedding models, and the ID of the secret profile holding the key. | The data. It reads files from the File Manager and writes everything it builds to ArangoDB. |
 | **Importers** (step 3 only) | Short-lived workers, one per partition, started by AutoGraph to have the LLM read every chunk of text. They stop when the import is done. | Same: they write straight to ArangoDB. |
-| **Retriever**, a.k.a. AutoRAG (steps 4–5) | The question-answering code: it embeds the question, runs the search you ask for (LOCAL, GLOBAL, UNIFIED or a custom recipe), traverses the graph, and has the chat model write the answer. Its configuration: which project and database, which models, and the secret profile ID. | Again, the data. The graph, the custom retriever recipes (`Tools`), the log of every question (`SEC10K_py_Runs`) and the answer cache (`CachedResponses`) are all collections in ArangoDB. |
+| **Retriever**, a.k.a. AutoRAG (steps 4–5) | The question-answering code: it embeds the question, runs the search you ask for (LOCAL, GLOBAL, UNIFIED or a custom recipe), traverses the graph, and has the chat model write the answer. Its configuration: which project and database, which models, and the secret profile ID. | Again, the data. The graph, the custom retriever recipes (`Tools`), the log of every question (`sec_filings_Runs`) and the answer cache (`CachedResponses`) are all collections in ArangoDB. |
 
 ### Why are the AI services separate containers?
 
@@ -151,7 +149,7 @@ The two graphs share **no edge**. They're joined by a value: every knowledge-gra
 
 ## Step 0 · Optional: run the platform locally
 
-**Skip this step if you already have a platform with the AI Suite.** Go to [step 1](#step-1--get-the-example-data): it asks for the platform's URL and credentials and saves them in `.env`.
+**Skip this step if you already have a platform with the AI Suite.** Put its URL and credentials in `.env` (see [Before you start](#before-you-start)), then go to [step 1](#step-1--get-the-example-data).
 
 Otherwise, Arango's official installer sets up a complete local platform in about 10 minutes, most of it spent downloading container images.
 
@@ -202,13 +200,12 @@ Checking this machine (Darwin arm64):
 
 The services the demo starts later become more pods in the same namespace. Watch them appear with `kubectl get pods -n arango -w`.
 
-**After installing.** The web UI is at **https://127.0.0.1:8529/ui/**. Log in as `root` with password `test`, local-only defaults, and accept the self-signed certificate warning. For the same reason, `.env` needs `ARANGO_VERIFY_TLS=false`. Step 0 writes these lines for you; add your OpenAI key and email:
+**After installing.** The web UI is at **https://127.0.0.1:8529/ui/**. Log in as `root` with password `test`, local-only defaults, and accept the self-signed certificate warning. For the same reason, the demo skips certificate checks for a `127.0.0.1` URL. Step 0 writes these lines for you; add your OpenAI key and email:
 
 ```bash
 ARANGO_URL=https://127.0.0.1:8529
 ARANGO_USERNAME=root
 ARANGO_PASSWORD=test
-ARANGO_VERIFY_TLS=false
 OPENAI_API_KEY=sk-...
 MY_EMAIL=you@example.com   # for the SEC, not Arango (see "Before you start")
 ```
@@ -223,61 +220,64 @@ MY_EMAIL=you@example.com   # for the SEC, not Arango (see "Before you start")
 
 ## Step 1 · Get the example data
 
-**Goal:** download the fiscal-2025 annual reports (Form 10-K) of the Magnificent 7 and turn each into one clean Markdown file.
+**Goal:** download the 2025 SEC filings of the Magnificent 7 and turn each into one clean Markdown file.
 
 ```bash
 cd autograph/1_example_data
 source _run.sh
 ```
 
-`main.py` downloads the fiscal-2025 10-Ks plus the latest 8-Ks, proxy statement (DEF 14A), insider trades (Form 4) and SC 13Ds, converts each to Markdown, then shows what it produced. The files land in `data/sec_markdown/`, and **step 2 uploads every file in that folder**.
+The files land in `data/sec_markdown/`, and **step 2 uploads every file in that folder**. The downloader needs `MY_EMAIL` from `.env`. The SEC, not Arango, requires a contact email from everyone who downloads from EDGAR (see [Before you start](#before-you-start)).
 
-First, it checks your settings: with no `.env`, it lets you enter the settings or creates the file with empty values for you to fill in; with some values missing, it asks for just those. The downloader needs `MY_EMAIL`. The SEC, not Arango, requires a contact email from everyone who downloads from EDGAR (see [Before you start](#before-you-start)).
+### The filings
 
-### Why 10-Ks?
+Every form is handled the same way: for each year in `YEARS`, the newest N filings of each form in `FORMS` that **report on** that year.
 
-A 10-K is the annual report every U.S. public company must file with the SEC. It makes good test data for a knowledge graph:
+| Form | What it is | Per company, per year |
+|---|---|---|
+| **10-K** | annual report: business, competitors, risks, financial statements | 1 |
+| **8-K** | material events: earnings releases, leadership changes, deals | 5 |
+| **DEF 14A** | proxy statement; we keep only its ballot: the proposals and the board's FOR/AGAINST recommendation | 1 |
+| **4** | an insider's trade: who, what, how many shares, at what price | 5 |
 
-- **It's rich**: what the company sells, its competitors, executives, risks, lawsuits, regulation and full financial statements, hundreds of pages per company.
-- **It's comparable**: every 10-K follows the same template (Items 1 to 16), so the same questions apply to every company.
-- **It's public and real.**
+A filing reports on the year of its **period of report** in the SEC header: a 10-K's fiscal year end, an 8-K's event date, a Form 4's trade date, a proxy's meeting date (or the filing date if there is none). So `YEARS = [2025]` gives every company's fiscal-2025 10-K, even though Amazon, Alphabet, Meta and Tesla filed theirs in early 2026. EDGAR can only filter by filing date, so step 1 downloads each form filed from January of the year to April of the next, then picks by period.
+
+Together they make good test data for a knowledge graph: rich (products, competitors, executives, risks, deals, votes, trades), comparable (every company files the same forms), and public and real.
 
 ### From EDGAR to Markdown
 
-What SEC EDGAR gives you is not a document. It's a `full-submission.txt` of 10 to 20 MB that bundles about 100 files: the 10-K (HTML with embedded XBRL tags), exhibits, XBRL schemas, and images and spreadsheets encoded as text. The downloader:
+What EDGAR gives you is not a document. It's a `full-submission.txt` that bundles the filing with its exhibits, XBRL data, and images encoded as text (10 to 20 MB for a 10-K). For each filing, step 1:
 
-1. downloads that bundle into `data/sec-edgar-filings/`,
-2. keeps only the 10-K, the first document in the bundle,
-3. converts its HTML to Markdown, so **tables stay tables**: the LLM can read `| Total net sales | 416,161 | ...`,
-4. removes the empty spacer cells SEC tables are full of,
-5. adds a title line: `# Apple Inc. (AAPL) Form 10-K, fiscal year ended 2025-09-27`.
+1. keeps the filing's own document, plus any press release (`EX-99`) attached to it,
+2. converts its HTML to Markdown, so **tables stay tables**: the LLM can read `| Total net sales | 416,161 | ...`,
+3. tidies it per form: empty table cells removed, a Form 4's XML turned into a table of trades, a proxy cut down to its ballot,
+4. adds a title line: `# Apple Inc. (AAPL) Form 10-K, period of report 2025-09-27, filed 2025-10-31`.
 
-That title line matters later. AutoGraph cuts each file into ~1,200-token chunks, and the title is how step 5 links financial facts back to the right filing.
+The title line tells the LLM whose filing each file is, and step 5 reads the 10-K titles back to link financial figures to the right report.
 
 ### What you get
 
 ```text
-  file                   company                    fiscal year ended     size   ~tokens  ~chunks
-  AAPL_FY2025_10-K.md    Apple Inc.                 2025-09-27           221 KB    55,403       51
-  AMZN_FY2025_10-K.md    AMAZON COM INC             2025-12-31           299 KB    74,910       69
-  GOOGL_FY2025_10-K.md   Alphabet Inc.              2025-12-31           366 KB    91,600       84
-  META_FY2025_10-K.md    Meta Platforms, Inc.       2025-12-31           537 KB   134,415      123
-  MSFT_FY2025_10-K.md    MICROSOFT CORP             2025-06-30           328 KB    82,073       75
-  NVDA_FY2025_10-K.md    NVIDIA CORP                2025-01-26           365 KB    91,487       84
-  TSLA_FY2025_10-K.md    Tesla, Inc.                2025-12-31           411 KB   102,900       94
+  file                                 title                                                         size   ~tokens  ~chunks
+  AAPL_10-K_2025-09-27_000079.md       Apple Inc. (AAPL) Form 10-K, period of report 2025-09-27,    221 KB    55,408       51
+  AAPL_4_2025-10-15_000008.md          Apple Inc. (AAPL) Form 4, period of report 2025-10-15, fil     0 KB       246        1
+  AAPL_8-K_2025-10-30_000077.md        Apple Inc. (AAPL) Form 8-K, period of report 2025-10-30, f    18 KB     4,586        5
+  AAPL_DEF14A_2025-02-25_000008.md     Apple Inc. (AAPL) Form DEF 14A, period of report 2025-02-2     6 KB     1,565        2
+  ...
+  TSLA_10-K_2025-12-31_003952.md       Tesla, Inc. (TSLA) Form 10-K, period of report 2025-12-31,   411 KB   102,905       94
 
-  total: 7 files, ~632,788 tokens, ~575 chunks for the LLM to read in step 3
+  total: 82 files, ~849,899 tokens, ~772 chunks for the LLM to read in step 3
 
 A table row, as the LLM will see it:
   | Total net sales | 416,161 | 6 | 391,035 | 2 | 383,285 |
 ```
 
-Two things to notice:
+Things to notice:
 
+- **The token count is the budget for step 3.** The LLM reads all ~850,000 tokens: about 630,000 from the seven 10-Ks, 200,000 from the 8-Ks, and little from the proxies and Form 4s.
 - **"Fiscal 2025" ends when each company's year ends:** Microsoft's in June 2025, NVIDIA's in January 2025, Apple's in September, and the rest in December.
-- **The token count is the budget for step 3.** The LLM reads all ~630,000 tokens.
 
-> **Try it:** `source _run.sh years=2023,2024` (in `1_example_data/`) adds two more years per company, and step 2 would upload them too, with matching cost and time in step 3. To use other companies, edit `COMPANIES` in `1_example_data/main.py`.
+> **Try it:** add years to `YEARS` in `1_example_data/main.py` (e.g. `[2024, 2025]`); every form gets them, and step 2 uploads them too, with matching cost and time in step 3. Edit `FORMS` for other forms or counts, and `COMPANIES` for other companies.
 
 ---
 
@@ -288,7 +288,6 @@ Two things to notice:
 ```bash
 cd autograph/2_corpus_graph
 source _run.sh            # build (or check) everything, then print the review
-source _run.sh review     # only print the review
 ```
 
 It takes about a minute, more if the platform has to download the AutoGraph image first. `main.py` does eight things, in order.
@@ -296,23 +295,23 @@ It takes about a minute, more if the platform has to download the AutoGraph imag
 ### 2.1 Create the database
 
 ```python
-sys_db.create_database("sec_filings_py")
+sys_db.create_database("demo_sec_filing")
 ```
 
-A **database** is ArangoDB's unit of isolation. Collections, graphs, permissions and AI Suite projects all live inside one. Only the `_system` database can create others. Everything the demo builds goes into `sec_filings_py`, so step 6 can remove it in one go.
+A **database** is ArangoDB's unit of isolation. Collections, graphs, permissions and AI Suite projects all live inside one. Only the `_system` database can create others. Everything the demo builds goes into `demo_sec_filing`, so step 6 can remove it in one go.
 
 ### 2.2 Create the AI Suite project
 
 ```python
-ai.project.create(project_name="SEC10K_py", project_type="autograph", ...)
+ai.project.create(project_name="sec_filings", project_type="autograph", ...)
 ```
 
-A **project** is the AI Suite's container for one knowledge base: its files, services and the collections they write. Every collection it creates is named `SEC10K_py_...`, so several projects can share one database. `ai` is the SDK client (`ArangoAIClient`): it signs in, keeps a token fresh, and is bound to our database.
+A **project** is the AI Suite's container for one knowledge base: its files, services and the collections they write. Every collection it creates is named `sec_filings_...`, so several projects can share one database. `ai` is the SDK client (`ArangoAIClient`): it signs in, keeps a token fresh, and is bound to our database.
 
 ### 2.3 Store the OpenAI key as a secret profile
 
 ```python
-ai.secret_profile.create(name="SEC10K_py-openai", secret=os.environ["OPENAI_API_KEY"], provider="openai")
+ai.secret_profile.create(name="openai_demo", secret=my.OPENAI_API_KEY, provider="openai")
 ```
 
 The AI services call OpenAI **from inside the platform**, not from your laptop. You send the key once to the control plane, which stores it encrypted and returns a **profile ID**. From then on, services are told "use profile X". The key never travels again, and you can rotate it in one place.
@@ -320,10 +319,10 @@ The AI services call OpenAI **from inside the platform**, not from your laptop. 
 ### 2.4 Upload the filings
 
 ```python
-ai.files.upload_files(files, scope=["SEC10K_py", "annual_reports"])
+ai.files.upload_files(files[i:i + 100], scope=["sec_filings", "sec_filings"])   # in batches: at most 100 files per request
 ```
 
-Files go to the **File Manager** under a **scope**: a path of labels, here `[project, category]`. The **category**, `annual_reports`, is how AutoGraph finds them ("build category `annual_reports`"). A project can hold several categories, say contracts next to tickets, and each becomes its own corpus *module*. Uploading an existing name stores a *new version*, so the step uploads only names the project doesn't list yet.
+Files go to the **File Manager** under a **scope**: a path of labels, here `[project, category]`. The **category**, `sec_filings`, is how AutoGraph finds them ("build category `sec_filings`"). A project can hold several categories, say contracts next to tickets, and each becomes its own corpus *module*. Uploading an existing name stores a *new version*, so the step uploads only names the project doesn't list yet.
 
 ### 2.5 Deploy the AutoGraph service
 
@@ -337,7 +336,7 @@ The control plane starts the AutoGraph pod for this project, and the step waits 
 ### 2.6 Build the corpus graph
 
 ```python
-project.autograph.corpus_build(["annual_reports"], incremental=False)
+project.autograph.corpus_build(["sec_filings"], incremental=db.has_collection("sec_filings_sources"))
 ```
 
 AutoGraph:
@@ -345,15 +344,15 @@ AutoGraph:
 2. finds each document's most similar documents with a **hybrid** search: vector similarity (*semantic*) fused with keyword matching (*lexical*, BM25) by Reciprocal Rank Fusion. Each pair becomes a `SIMILAR_TO` edge.
 3. runs community detection on those edges to group the documents into **clusters**.
 
-`incremental=True` is used when the corpus exists already: it adds new files without rebuilding.
+`incremental` is `True` when a corpus graph already exists (its `sec_filings_sources` collection is there): AutoGraph then keeps what's built and adds or updates the category's files. On the first run, after a teardown, it's `False`: a fresh build.
 
 ### 2.7 Choose a strategy per cluster, then correct it
 
 ```python
-project.autograph.strategize(["annual_reports"])
+project.autograph.strategize(["sec_filings"])
 ```
 
-The **strategizer** has an LLM read each cluster and write a **strategy** for it, one document in `SEC10K_py_rags`:
+The **strategizer** has an LLM read each cluster and write a **strategy** for it, one document in `sec_filings_rags`:
 
 - `FullGraphRAG` (extract a full knowledge graph) or `VectorRAG` (chunks and vectors only: cheaper, no graph),
 - the **entity types** worth extracting: the *ontology*.
@@ -382,42 +381,42 @@ The lesson goes beyond 10-Ks. **Automatic ontology design gets you started, but 
 
 ### 2.8 Review
 
-Everything above is ordinary ArangoDB data, so the review is a few AQL queries. Real output:
+Everything above is ordinary ArangoDB data, so the review is a few AQL queries. The output looks like this (file names, clusters and counts depend on your run):
 
 ```text
 Documents (sources) and their cluster (domain):
-  AAPL_FY2025_10-K.md  ->  cluster_SEC10K=upy_annual=ureports_0  (512-dim embedding)
-  AMZN_FY2025_10-K.md  ->  cluster_SEC10K=upy_annual=ureports_0  (512-dim embedding)
-  ...                       (all seven in the same cluster)
+  AAPL_10-K_2025-09-27_000079.md  ->  cluster_sec=ufilings_sec=ufilings_<n>  (512-dim embedding)
+  AAPL_4_2025-10-15_000008.md     ->  cluster_sec=ufilings_sec=ufilings_<n>  (512-dim embedding)
+  ...
 
 Most similar pairs (SIMILAR_TO, by fused rank score):
-  NVDA_FY2025_10-K.md ~ TSLA_FY2025_10-K.md  semantic rank 1, lexical rank 1
-  AAPL_FY2025_10-K.md ~ GOOGL_FY2025_10-K.md  semantic rank 1, lexical rank 1
-  MSFT_FY2025_10-K.md ~ AMZN_FY2025_10-K.md  semantic rank 1, lexical rank 2
+  <file> ~ <file>  semantic rank 1, lexical rank 1
+  ...
 
 Strategy per cluster (rags):
-  SEC10K=upy_annual=ureports_0_a: FullGraphRAG, 7 docs
-    entity types: COMPANY, PERSON, PRODUCT, TECHNOLOGY, BUSINESS_SEGMENT, MARKET, RISK_FACTOR, ...
+  sec=ufilings_sec=ufilings_<n>_a: FullGraphRAG, <docs> docs
+    entity types: ...
+  sec=ufilings_sec=ufilings_<n>_a: VectorRAG, <docs> docs
 ```
 
 ![The corpus graph](docs/images/corpus_graph.png)
 
 How to read it:
 
-- **One cluster.** Every 10-K follows the same SEC template, so to an embedding model they're one kind of document. That's correct. In a mixed corpus, with 10-Ks next to earnings-call transcripts and press releases, you'd see one cluster per kind.
-- **The pairs make sense.** Microsoft is closest to Amazon (cloud), and Apple to Alphabet (devices, app stores, services).
-- **`=u` is an escaped underscore.** Partition IDs use `_` as a separator, so `SEC10K_py` becomes `SEC10K=upy`. Read `SEC10K=upy_annual=ureports_0_a` as "SEC10K_py, annual_reports, cluster 0".
+- **Several clusters.** Similar documents land together: the seven 10-Ks follow the same SEC template, the earnings-release 8-Ks look alike, and the two-row Form 4 trade tables look nothing like either. Each cluster gets its own strategy. (With the seven 10-Ks alone, AutoGraph found a single cluster.)
+- **The strategies differ.** Expect `FullGraphRAG` for clusters of long, rich documents such as the 10-Ks, and possibly `VectorRAG` for short, uniform ones such as the Form 4s.
+- **`=u` is an escaped underscore.** Partition IDs use `_` as a separator, so `sec_filings` becomes `sec=ufilings`. Read `sec=ufilings_sec=ufilings_0_a` as "project `sec_filings`, category `sec_filings`, cluster 0".
 
-To see it yourself, open the web UI → database `sec_filings_py` → **Graphs** → `SEC10K_py_CorpusGraph`.
+To see it yourself, open the web UI → database `demo_sec_filing` → **Graphs** → `sec_filings_CorpusGraph`.
 
 | Collection | Kind | One per... |
 |---|---|---|
-| `SEC10K_py_sources` | node | uploaded file: text, filename, embedding |
-| `SEC10K_py_domains` | node | cluster, with its `members` |
-| `SEC10K_py_modules` | node | category |
-| `SEC10K_py_rags` | node | cluster: the strategy (`strategy_type`, `entity_types`, chunk size, import status) |
-| `SEC10K_py_similarities` | edge | similar pair: `SIMILAR_TO`, with `semantic_rank`, `lexical_rank`, `rrf_score` |
-| `SEC10K_py_corpus_relations` | edge | membership: `IN_DOMAIN` (file → cluster), `HAS_CLUSTER` (module → cluster), `INGESTED_AS` (cluster → strategy) |
+| `sec_filings_sources` | node | uploaded file: text, filename, embedding |
+| `sec_filings_domains` | node | cluster, with its `members` |
+| `sec_filings_modules` | node | category |
+| `sec_filings_rags` | node | cluster: the strategy (`strategy_type`, `entity_types`, chunk size, import status) |
+| `sec_filings_similarities` | edge | similar pair: `SIMILAR_TO`, with `semantic_rank`, `lexical_rank`, `rrf_score` |
+| `sec_filings_corpus_relations` | edge | membership: `IN_DOMAIN` (file → cluster), `HAS_CLUSTER` (module → cluster), `INGESTED_AS` (cluster → strategy) |
 
 ---
 
@@ -428,18 +427,17 @@ To see it yourself, open the web UI → database `sec_filings_py` → **Graphs**
 ```bash
 cd autograph/3_knowledge_graph
 source _run.sh            # import (or check), then explore
-source _run.sh explore    # only explore
 ```
 
-This is the long, expensive step: about 47 minutes in our run (most of it LLM calls; the pace depends on how fast OpenAI answers), and the bulk of the OpenAI cost.
+This is the long, expensive step: roughly an hour for the 2025 filings, about 850,000 tokens (the seven 10-Ks alone took 47 minutes in an earlier run). Most of it is LLM calls, so the pace depends on how fast OpenAI answers, and it's the bulk of the OpenAI cost.
 
 ### 3.1 What the import does
 
 ```python
-project.autograph.orchestrate(["annual_reports"])
+project.autograph.orchestrate(["sec_filings"])
 ```
 
-**Orchestration** starts one **importer** job per partition. Each is its own short-lived pod, and here there's one partition. For a `FullGraphRAG` partition, the importer:
+**Orchestration** starts one **importer** job per partition. Each is its own short-lived pod, one per cluster from step 2. For a `FullGraphRAG` partition, the importer:
 
 1. **chunks** each document into ~1,200-token passages with 100 tokens of overlap, and embeds each chunk,
 2. has the LLM **extract entities** of the step-2 types from every chunk, each with a name, a type and a description, plus the **relationships** between them,
@@ -454,22 +452,22 @@ A `VectorRAG` partition stops after step 1. AutoGraph tracks which partitions ar
 
 ### 3.2 What got built
 
-Real output of `source _run.sh explore`:
+Output of the explore part, from an earlier run with the seven 10-Ks only (all the 2025 filings give larger counts):
 
 ```text
 What got built (collection: documents)
-  SEC10K_py_Documents          7
-  SEC10K_py_Chunks           497
-  SEC10K_py_Entities      15,708
-  SEC10K_py_Communities    1,364
-  SEC10K_py_Relations     83,128
+  sec_filings_Documents          7
+  sec_filings_Chunks           497
+  sec_filings_Entities      15,708
+  sec_filings_Communities    1,364
+  sec_filings_Relations     83,128
 
 Edge types in the Relations collection (type: from -> to)
-  IN_COMMUNITY: SEC10K_py_Entities -> SEC10K_py_Communities  x37985
-  MENTIONED_IN: SEC10K_py_Entities -> SEC10K_py_Chunks  x32665
-  RELATED_TO: SEC10K_py_Entities -> SEC10K_py_Entities  x10647
-  SUB_COMMUNITY_OF: SEC10K_py_Communities -> SEC10K_py_Communities  x1334
-  PART_OF: SEC10K_py_Chunks -> SEC10K_py_Documents  x497
+  IN_COMMUNITY: sec_filings_Entities -> sec_filings_Communities  x37985
+  MENTIONED_IN: sec_filings_Entities -> sec_filings_Chunks  x32665
+  RELATED_TO: sec_filings_Entities -> sec_filings_Entities  x10647
+  SUB_COMMUNITY_OF: sec_filings_Communities -> sec_filings_Communities  x1334
+  PART_OF: sec_filings_Chunks -> sec_filings_Documents  x497
 
 Entities by type (the ontology chosen in step 2)
   financial_metric: 4215      strategic_initiative: 1834   product: 1724
@@ -510,12 +508,12 @@ How to read it:
 - **Most edges are bookkeeping.** Of 83,128 edges, only 10,647 are `RELATED_TO` (facts between entities). The rest tie the graph together: `MENTIONED_IN` links each entity to the passages it came from (that's what lets an answer point at its source), `IN_COMMUNITY` places entities in communities, and `PART_OF` places chunks in documents.
 - **Communities cross company lines.** *"Artificial Intelligence and Generative AI Across Apple, Microsoft, Tesla, Amazon, and NVIDIA"* is a summary no single filing contains. GLOBAL search in step 4 is built on summaries like this.
 
-To see it yourself, open the web UI → database `sec_filings_py` → **Graphs** → `SEC10K_py_kg`, or query it with AQL:
+To see it yourself, open the web UI → database `demo_sec_filing` → **Graphs** → `sec_filings_kg`, or query it with AQL:
 
 ```aql
 // Who are the people the filings connect to NVIDIA, and how?
-FOR n IN SEC10K_py_Entities FILTER CONTAINS(n.entity_name, "NVIDIA")
-  FOR p, r IN 1 ANY n SEC10K_py_Relations
+FOR n IN sec_filings_Entities FILTER CONTAINS(n.entity_name, "NVIDIA")
+  FOR p, r IN 1 ANY n sec_filings_Relations
     FILTER r.type == "RELATED_TO" AND p.entity_type == "person"
     RETURN DISTINCT CONCAT(p.entity_name, " -[", r.relationship_type, "]- ", n.entity_name)
 ```
@@ -535,11 +533,11 @@ It shows what raw LLM extraction looks like: useful links (China, the U.S., clou
 
 | Collection | Kind | What it holds |
 |---|---|---|
-| `SEC10K_py_Documents` | node | each 10-K's full text, ready to be chunked |
-| `SEC10K_py_Chunks` | node | ~1,200-token passages, each with an `embedding`: what vector search finds |
-| `SEC10K_py_Entities` | node | `entity_name`, `entity_type`, `description`, `embedding` |
-| `SEC10K_py_Communities` | node | groups of entities at several `level`s, each with an LLM-written `report_json` |
-| `SEC10K_py_Relations` | edge | **every** knowledge-graph edge; its `type` field says which kind |
+| `sec_filings_Documents` | node | each 10-K's full text, ready to be chunked |
+| `sec_filings_Chunks` | node | ~1,200-token passages, each with an `embedding`: what vector search finds |
+| `sec_filings_Entities` | node | `entity_name`, `entity_type`, `description`, `embedding` |
+| `sec_filings_Communities` | node | groups of entities at several `level`s, each with an LLM-written `report_json` |
+| `sec_filings_Relations` | edge | **every** knowledge-graph edge; its `type` field says which kind |
 
 | `type` | From → To | Read it as |
 |---|---|---|
@@ -560,14 +558,11 @@ It shows what raw LLM extraction looks like: useful links (China, the U.S., clou
 
 ## Step 4 · Ask questions with the built-in retriever
 
-**Goal:** deploy the **retriever** (AutoRAG) and ask it questions from a clean command line that people and LLM agents can both use.
+**Goal:** deploy the **retriever** (AutoRAG) and ask it questions.
 
 ```bash
 cd autograph/4_base_retriever
-source _run.sh                                       # deploy (or check), then ask three sample questions
-source _run.sh ask "QUESTION" --mode local           # one question: local | global | unified (default)
-source _run.sh ask "QUESTION" --json                 # the same, as JSON
-source _run.sh chat                                  # interactive; prefix a line with global: to switch modes
+source _run.sh            # deploy (or check), then ask three questions (edit QUESTIONS in main.py to ask your own)
 ```
 
 ### 4.1 Deploy the retriever
@@ -624,28 +619,11 @@ Each mode answers in its own way:
 
 We asked the LOCAL question three more times, and it named AMD, Intel and Huawei every time. Answers vary in wording and length from run to run.
 
-### 4.3 A command line for people *and* LLM agents
+### 4.3 Where it struggles
 
-`ask` prints **only the answer** on stdout. Everything else, from setup messages to pip output, goes to stderr. With `--json`, the answer comes as one JSON object:
+Single-company facts work well: asked for Apple's total net sales in fiscal 2025, it answers exactly ($416.161 billion). The weak spot is **the same figure across all seven companies**:
 
-```bash
-source _run.sh ask "What were Apple's total net sales in fiscal 2025?" --json
-```
-```json
-{"question": "What were Apple's total net sales in fiscal 2025?", "mode": "unified",
- "answer": "## Apple’s total net sales in fiscal 2025\n\nApple’s **total net sales** in fiscal **2025** were **$416.161 billion**. ...",
- "run_id": "0b885fd5-88af-4ef0-b841-1684d5258c60"}
-```
-
-That makes the retriever usable as a **tool** by another program or an LLM agent: run `../venv/bin/python main.py ask "..." --json`, parse stdout, check the exit code. `run_id` points to the logged query in `SEC10K_py_Runs`, where you can see the configuration and timing of every question.
-
-### 4.4 Where it struggles
-
-Single-company facts work well: Apple's net sales above are exact. The weak spot is **the same figure across all seven companies**:
-
-```bash
-source _run.sh ask "Rank all seven companies by revenue in their latest fiscal year."
-```
+*"Rank all seven companies by revenue in their latest fiscal year."*
 
 > 1. **Apple** — $416.2B (FY2025)
 > 2. **Microsoft** — $281.7B (FY2025)
@@ -664,10 +642,7 @@ The model is honest about the gap, and the figures it gives are right, but it fo
 
 ```bash
 cd autograph/5_custom_retriever
-source _run.sh                                   # load (or check) everything, then compare answers
-source _run.sh ask "QUESTION" [--json]           # ask with the custom retriever
-source _run.sh ask "QUESTION" --compare          # also show the step-4 answer
-source _run.sh chat
+source _run.sh            # load (or check) everything, then compare answers
 ```
 
 ### 5.1 The problem: text is a poor home for numbers
@@ -685,7 +660,7 @@ We tried making the text search smarter first, ranking each filing's chunks sepa
 Every number in a 10-K is also published by the SEC as **XBRL** data, with company, concept, period and value. Step 5:
 
 1. **Loads facts.** It reads ten key figures per company (revenue, net income, operating income, R&D, capital expenditures, operating cash flow, cash, total assets, diluted EPS, share repurchases) from SEC's XBRL API, for exactly the fiscal year of the filing in the graph. Each becomes a document in a new `FinancialFacts` collection, with a `text` field written for search, e.g. *"Apple Inc. (AAPL) Revenue for the fiscal year ended 2025-09-27: $416,161 million. Also called: total revenue, net sales, sales, top line."*
-2. **Links them into the graph.** It adds a `ReportedIn` edge from each fact to its 10-K in `SEC10K_py_Documents`, so the structured facts and the extracted text are one connected graph.
+2. **Links them into the graph.** It adds a `ReportedIn` edge from each fact to its 10-K in `sec_filings_Documents`, so the structured facts and the extracted text are one connected graph.
 3. **Embeds them with the project's model**, via AutoGraph's `POST <autograph>/v1/embed-field-in-collection`, which writes `text_embedding` and creates the vector index.
 4. **Registers the custom retriever** as one document in the `Tools` collection.
 
@@ -738,7 +713,7 @@ The retriever runs it in three stages:
 
 The `description` matters too. In **Deep Search** mode, the retriever's planner reads every tool's description to decide which tools fit a question, so describe what the tool searches and what it's best for.
 
-To call it, a query names the tool: `query_type: 4` (CUSTOM) and `custom_tools: ["financial_facts_v1"]`. The SDK's `ask()` doesn't support that yet, so `ask_custom()` posts to the retriever's REST endpoint, `<retriever>/v1/graphrag-query`.
+To call it, a query names the tool: `query_type: 4` (CUSTOM) and `custom_tools: ["financial_facts_v1"]`. The SDK's `ask()` doesn't support that yet, so `main.py` posts to the retriever's REST endpoint, `<retriever>/v1/graphrag-query`.
 
 ### 5.4 Base retriever vs custom retriever
 
@@ -758,11 +733,7 @@ Real answers, same questions, same model:
 
 The custom retriever answers both questions completely and correctly, for every company. The step-4 retriever finds a few figures and, on the second question, names the wrong leader, because it never saw Amazon's cash-flow statement.
 
-Ask your own, side by side:
-
-```bash
-source _run.sh ask "Which company has the most cash?" --compare
-```
+To ask your own side by side (e.g. *"Which company has the most cash?"*), add them to `QUESTIONS` in `5_custom_retriever/main.py`.
 
 The custom retriever doesn't make the model smarter. It hands the model **the right rows, already ranked**. That's the general pattern: when a question needs precise data, put the data in ArangoDB next to the graph and give the retriever an AQL recipe for it.
 
@@ -784,15 +755,15 @@ source _run.sh --remove_all   # no questions: delete everything, including a loc
 ```
 
 ```text
-On https://<your-deployment>:8529: database `sec_filings_py` exists, secret profile `SEC10K_py-openai` exists
+On https://<your-deployment>:8529: database `demo_sec_filing` exists, 82 uploaded files, secret profile `openai_demo` exists
 Delete all graphs / data from the arango-platform? [Y/n] y
-- undeployed the services
-- deleted project `SEC10K_py`
-- deleted 7 uploaded files
-- dropped database `sec_filings_py`
-- deleted secret profile `SEC10K_py-openai`
-Data clean. To build it all again, start over at step 2.
 Delete the whole local platform (kind cluster `arango-platform`)? [y/N] n
+- undeployed the services
+- deleted project `sec_filings`
+- deleted 82 uploaded files in ['sec_filings', 'sec_filings']
+- dropped database `demo_sec_filing`
+- deleted secret profile `openai_demo`
+Data clean. To build it all again, start over at step 2.
 ```
 
 The demo created things in five places, removed here in reverse order of creation:
@@ -816,7 +787,7 @@ The SDK can't yet delete projects, files or secret profiles, so those use the pl
 | Term | Meaning |
 |---|---|
 | **Project** | The AI Suite's container for one knowledge base: files, services and collections. Its collections are named `<project>_...`. |
-| **Category** | A label grouping uploaded files inside a project (`annual_reports`). AutoGraph builds and imports by category. |
+| **Category** | A label grouping uploaded files inside a project (`sec_filings`). AutoGraph builds and imports by category. |
 | **Scope** | The File Manager's path of labels for a file: `[project, category]`. |
 | **Secret profile** | An API key stored encrypted by the control plane, referred to by ID. |
 | **Cluster** / **domain** | A group of similar documents in the corpus graph. |
@@ -829,7 +800,7 @@ The SDK can't yet delete projects, files or secret profiles, so those use the pl
 
 ## What it costs
 
-LLM calls are paid to OpenAI with your key. **Step 3 is by far the largest**: the LLM reads every chunk (about 630,000 tokens of 10-K text) and then writes a report for every community. Steps 2, 4 and 5 make a handful of calls each. The demo uses `gpt-5.4-mini` and `text-embedding-3-small` to keep it cheap. Change `CHAT_MODEL` and `EMBEDDING_MODEL` in `demo_shared_tools.py`; every step reads them from there. **The embedding model must be the same in every step**, which keeping it in one place guarantees.
+LLM calls are paid to OpenAI with your key. **Step 3 is by far the largest**: the LLM reads every chunk (about 850,000 tokens of filings) and then writes a report for every community. Steps 2, 4 and 5 make a handful of calls each. The demo uses `gpt-5.4-mini` and `text-embedding-3-small` to keep it cheap. Change `CHAT_MODEL` and `EMBEDDING_MODEL` in `setup.py`; every step reads them from there. **The embedding model must be the same in every step**, which keeping it in one place guarantees.
 
 The services also use cluster resources until you remove them in [step 6](#step-6--tear-it-all-down).
 
@@ -840,7 +811,7 @@ autograph/
 ├── README.md               this guide
 ├── .gitignore
 ├── requirements.txt        the Python packages for every step (installed into venv/)
-├── demo_shared_tools.py    settings and helpers shared by every step's main.py
+├── setup.py                settings shared by every step's main.py (import setup as my)
 ├── venv/                   the Python environment shared by every step (created by the first _run.sh)
 ├── docs/                   images and diagrams for this guide (Mermaid sources in docs/diagrams/)
 ├── data/                   generated by step 1, no code: sec-edgar-filings/ (raw) and sec_markdown/

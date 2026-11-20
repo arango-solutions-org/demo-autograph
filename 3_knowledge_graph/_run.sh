@@ -3,7 +3,6 @@
 #
 # Usage (from this folder):
 #   source _run.sh            import (or check) the knowledge graph, then explore it
-#   source _run.sh explore    only explore it
 #
 # "source" (not "bash") leaves you in the activated venv afterwards.
 

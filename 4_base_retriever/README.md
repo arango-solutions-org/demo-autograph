@@ -1,13 +1,10 @@
 # Step 4: ask questions with the built-in retriever
 
-**Goal:** deploy the **retriever** (AutoRAG) and ask it questions from a command line that people and LLM agents can both use.
+**Goal:** deploy the **retriever** (AutoRAG) and ask it questions.
 
 ```bash
 cd demos/autograph/4_base_retriever
-source _run.sh                                       # deploy (or check), then ask three sample questions
-source _run.sh ask "QUESTION" --mode local           # one question: local | global | unified (default)
-source _run.sh ask "QUESTION" --json                 # the same, as one JSON object
-source _run.sh chat                                  # interactive; start a line with global: to switch modes
+source _run.sh            # deploy (or check), then ask the questions in main.py
 ```
 
 ## What the retriever is
@@ -25,46 +22,25 @@ A second service, in its own container, that turns a question into an answer. It
 ### 1. Deploy the retriever (or reuse the one running)
 
 ```python
-if not project.autorag.list():                                          # ln:42
-    project.autorag.deploy(chat_model="gpt-5.4-mini", embedding_model="text-embedding-3-small",  # ln:45
+if not project.autorag.list():                                          # ln:27
+    project.autorag.deploy(chat_model="gpt-5.4-mini", embedding_model="text-embedding-3-small",  # ln:33
                            chat_secret_profile_id=..., embedding_secret_profile_id=..., ...)
-retriever = project.autorag.list()[0]                                   # ln:48
-retriever.wait_until_ready(timeout=600)                                 # ln:49
+retriever = project.autorag.list()[0]                                   # ln:41
+retriever.wait_until_ready(timeout=600)                                 # ln:42
 ```
 
 It reuses the OpenAI key stored in step 2, and **must** use the same embedding model as AutoGraph: questions are compared with the vectors built in steps 2 and 3.
 
-### 2. Pick a mode
+### 2. Ask, one question per mode
 
 ```python
-MODES = {"local": QueryType.LOCAL, "global": QueryType.GLOBAL, "unified": QueryType.UNIFIED}  # ln:17
+QUESTIONS = [(QueryType.LOCAL, "Who does NVIDIA name as its competitors?"), ...]   # ln:15
+for mode, question in QUESTIONS:                                        # ln:47
+    answer = retriever.ask(question, query_type=mode,                   # ln:49
+                           response_instructions="Answer in at most 150 words.", show_citations=False)
 ```
 
-### 3. Ask
-
-```python
-answer = retriever.ask(question, query_type=MODES[mode],               # ln:37
-                       response_instructions="Answer in at most 150 words.", show_citations=False)
-answer.result, answer.run_id                                            # ln:38
-```
-
-One call per question. With no arguments, the step asks one sample question per mode (`SAMPLE_QUESTIONS`, ln:22).
-
-## For scripts and LLM agents
-
-```python
-print(json.dumps({"question": ..., "mode": ..., "answer": ..., "run_id": ...}))  # ln:55
-```
-
-`ask` prints only the answer on stdout. With `--json`:
-
-```json
-{"question": "What were Apple's total net sales in fiscal 2025?", "mode": "unified",
- "answer": "... Apple’s **total net sales** in fiscal **2025** were **$416.161 billion** ...",
- "run_id": "0b885fd5-..."}
-```
-
-An agent can call `../venv/bin/python main.py ask "..." --json` as a tool. `run_id` points to the logged query in `SEC10K_py_Runs`.
+One call per question. To ask your own, add them to `QUESTIONS`. Every question is logged in `sec_filings_Runs`, with its configuration and timing.
 
 ## Where it struggles
 

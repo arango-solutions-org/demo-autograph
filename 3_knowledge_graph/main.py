@@ -4,18 +4,19 @@ Step 3: turn the corpus graph into a KNOWLEDGE GRAPH.
 AutoGraph starts one importer job per partition (cluster). For a FullGraphRAG partition
 it cuts each document into chunks, embeds them, has the LLM extract entities and
 relationships from every chunk, then groups the entities into communities and has
-the LLM summarize each one. For seven 10-Ks expect 30 to 50 minutes.
+the LLM summarize each one. For the 2025 filings (~850K tokens) expect about an hour.
 
-    python main.py            build the knowledge graph (skips partitions already done), then explore it
-    python main.py explore    only explore it
+It builds the knowledge graph (skipping partitions already done), then explores it with AQL.
 """
-import sys, fupi
+import fupi
 from arango_ai_sdk.exceptions import IngestionFailedError
-from demo_shared_tools import *  # DB_NAME, PROJECT_NAME, CATEGORY, connect_db/ai, heading, progress ...
+from arango import ArangoClient
+from arango_ai_sdk import ArangoAIClient
+import setup as my  # demo settings, and your settings from .env
 
-P = PROJECT_NAME  # prefix of every collection AutoGraph creates
-db = connect_db()
-
+P = my.CDP_PROJECT_NAME  # prefix of every collection AutoGraph creates
+ai = ArangoAIClient(my.ARANGO_URL, my.ARANGO_USERNAME, my.ARANGO_PASSWORD, my.ARANGO_DB_NAME, verify=my.VERIFY_TLS)
+project = ai.project.get(project_name=my.CDP_PROJECT_NAME)
 
 def show(title, aql):
     """Print a title, then one line per row of an AQL query."""
@@ -24,21 +25,23 @@ def show(title, aql):
         print(f"     {row}")
 
 
+
 # 1. Build the knowledge graph (runs on the platform: stopping this script doesn't stop it)
-if sys.argv[1:] != ["explore"]:
-    heading("Build the knowledge graph", "One importer job (its own pod) per partition. The LLM reads every "
-            "~1,200-token chunk and writes Entities, RELATED_TO edges, and Communities with summaries.")
-    project = connect_ai().project.get(project_name=PROJECT_NAME)
-    try:
-        project.autograph.orchestrate([CATEGORY], poll_interval=15,
-            on_progress=progress(lambda s: f"{s.phase}: {s.completed_jobs}/{s.total_jobs} partitions done"))
-    except IngestionFailedError as e:  # jobs retry on LLM rate limits: a run can end "failed" yet every partition imported
-        print(f"   ! run reported '{e.job_status.status}': check the counts below")
+my.heading("Build the knowledge graph", "One importer job (its own pod) per partition. The LLM reads every "
+        "~1,200-token chunk and writes Entities, RELATED_TO edges, and Communities with summaries.")
+
+try:
+    project.autograph.orchestrate([my.CDP_CATEGORY], poll_interval=15,
+        on_progress=my.progress(lambda s: f"{s.phase}: {s.completed_jobs}/{s.total_jobs} partitions done"))
+except IngestionFailedError as e:  # jobs retry on LLM rate limits: a run can end "failed" yet every partition imported
+    print(f"   ! run reported '{e.job_status.status}': check the counts below")
 
 
-# 2. Explore: all of it is ordinary ArangoDB collections, queried with AQL
-heading("Explore the knowledge graph", "All of it is ordinary ArangoDB collections. These are AQL queries.")
 
+# 2. Reporting: all of it is ordinary ArangoDB collections, queried with AQL
+my.heading("Explore the knowledge graph", "All of it is ordinary ArangoDB collections. These are AQL queries.")
+
+db = ArangoClient(hosts=my.ARANGO_URL, verify_override=my.VERIFY_TLS).db(my.ARANGO_DB_NAME, username=my.ARANGO_USERNAME, password=my.ARANGO_PASSWORD)
 print("\n   What got built (collection: documents)")
 for name in ("Documents", "Chunks", "Entities", "Communities", "Relations"):
     print(f"     {P}_{name:<12} {db.collection(f'{P}_{name}').count():>7,}")
@@ -76,5 +79,5 @@ show("Top-level community summaries (what GLOBAL search reads)", f"""
     FOR c IN {P}_Communities SORT c.level DESC, c.occurrence DESC LIMIT 5
       RETURN c.report_json.title""")
 
-print(f"\n   Explore it yourself: web UI -> database `{DB_NAME}` -> Graphs -> `{P}_kg`")
+print(f"\n   Explore it yourself: web UI -> database `{my.ARANGO_DB_NAME}` -> Graphs -> `{P}_kg`")
 print("\nNext: step 4 deploys a retriever to answer questions.  cd ../4_base_retriever && source _run.sh")

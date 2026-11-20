@@ -2,9 +2,7 @@
 # Step 4: deploy the built-in retriever and ask it questions.
 #
 # Usage (from this folder):
-#   source _run.sh                                      deploy (or check) it, then ask sample questions
-#   source _run.sh ask "QUESTION" [--mode local|global|unified] [--json]
-#   source _run.sh chat [--mode local|global|unified]
+#   source _run.sh            deploy (or check) it, then ask the questions in main.py
 #
 # "source" (not "bash") leaves you in the activated venv afterwards.
 

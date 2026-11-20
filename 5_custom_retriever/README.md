@@ -4,31 +4,33 @@
 
 ```bash
 cd demos/autograph/5_custom_retriever
-source _run.sh                                   # load (or check) everything, then compare answers
-source _run.sh ask "QUESTION" [--json]           # ask with the custom retriever
-source _run.sh ask "QUESTION" --compare          # also show the step-4 answer
-source _run.sh chat
+source _run.sh            # load (or check) everything, then compare answers
 ```
 
 ## What `main.py` does, in order
+
+### 0. Find the retriever
+
+The custom retriever runs inside the step-4 retriever service. If step 4 hasn't deployed one, step 5 deploys it (ln:97).
 
 ### 1. Load the facts and link them into the graph
 
 ```python
 METRICS = {"Revenue": (["Revenues", "RevenueFromContractWithCustomer...", ...], "total revenue, net sales, ..."), ...}  # ln:26
-for doc in db.aql.execute("FOR d IN SEC10K_py_Documents ... FILTER CONTAINS(title, ' Form 10-K, ') ..."):  # ln:100
-    sec_facts = json.load(urllib.request.urlopen(request))["facts"]["us-gaap"]   # ln:106  SEC XBRL API
-    found = annual_value(sec_facts, tags, end)                                   # ln:109  the figure for that fiscal year
-db.collection("FinancialFacts").insert_many(facts, overwrite_mode="update")      # ln:120
-db.collection("ReportedIn").insert_many(edges, overwrite_mode="update")          # ln:121  fact -> its 10-K
+for doc in db.aql.execute("FOR d IN sec_filings_Documents ... FILTER CONTAINS(name, '_10-K_') OR ..."):  # ln:117  the 10-Ks
+for ticker, (company, end, doc) in sorted(tenks.items()):                        # ln:130
+    sec_facts = json.load(urllib.request.urlopen(request))["facts"]["us-gaap"]   # ln:133  SEC XBRL API
+    found = annual_value(sec_facts, tags, end)                                   # ln:136  the figure for that fiscal year
+db.collection("FinancialFacts").insert_many(facts, overwrite_mode="update")      # ln:147
+db.collection("ReportedIn").insert_many(edges, overwrite_mode="update")          # ln:148  fact -> its 10-K
 ```
 
-Ten key figures per company (revenue, net income, capex, R&D, cash, ...) from SEC's XBRL API, for the fiscal year of each 10-K in the graph: 67 facts in all. Companies tag the same idea differently (Apple "net sales", Alphabet "revenues"), so `METRICS` lists the tags to try plus everyday synonyms. Each fact gets a `ReportedIn` edge to its 10-K in `SEC10K_py_Documents`. Like step 1, this needs `MY_EMAIL` in `.env`: the SEC (not Arango) asks every caller for a contact email.
+Ten key figures per company (revenue, net income, capex, R&D, cash, ...) from SEC's XBRL API, for the fiscal year of each 10-K in the graph: 67 facts in all. Companies tag the same idea differently (Apple "net sales", Alphabet "revenues"), so `METRICS` lists the tags to try plus everyday synonyms. Each fact gets a `ReportedIn` edge to its 10-K in `sec_filings_Documents`. Step 5 finds each 10-K by its file name (`AAPL_10-K_2025-09-27_….md`) or its title line, and names any company whose 10-K it can't find in the graph. Like step 1, this needs `MY_EMAIL` in `.env`: the SEC (not Arango) asks every caller for a contact email.
 
 ### 2. Embed them with the project's model
 
 ```python
-ai.communication.send_request("post", ".../v1/embed-field-in-collection",      # ln:161
+ai.communication.send_request("post", ".../v1/embed-field-in-collection",      # ln:154
                               data={"collection": "FinancialFacts", "field": "text"})
 ```
 
@@ -38,18 +40,18 @@ AutoGraph embeds each fact's `text` with the same model as the rest of the graph
 
 ```python
 TOOL = {"_key": "financial_facts_v1", "tool_type": "custom_retriever", "description": ..., "config": {...}}  # ln:44
-db.collection("Tools").insert(TOOL, overwrite=True)                             # ln:168
+db.collection("Tools").insert(TOOL, overwrite=True)                             # ln:163
 ```
 
 ### 4. Ask, and compare with step 4
 
 ```python
-ai.communication.send_request("post", ".../v1/graphrag-query",                  # ln:127
-    data={"query": question, "query_type": 4, "custom_tools": ["financial_facts_v1"], ...})  # ln:128
-retriever.ask(question, query_type=QueryType.UNIFIED, ...)                      # ln:135  the step-4 way
+ai.communication.send_request("post", ".../v1/graphrag-query",                  # ln:171
+    data={"query": question, "query_type": 4, "custom_tools": ["financial_facts_v1"], ...})  # ln:172
+retriever.ask(question, query_type=QueryType.UNIFIED, ...)                      # ln:177  the step-4 way
 ```
 
-The SDK's `ask()` doesn't support custom queries yet, so `ask_custom()` (ln:125) calls the retriever's REST endpoint. With no arguments, the step asks each sample question both ways, side by side (ln:170).
+The SDK's `ask()` doesn't support custom queries yet, so `main.py` calls the retriever's REST endpoint. It asks each question in `QUESTIONS` (ln:76) both ways, side by side (ln:167). Add your own there.
 
 ## What a custom retriever is
 
