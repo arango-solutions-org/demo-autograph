@@ -76,7 +76,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
 .stage { position: relative; width: 100%; min-width: 1060px; aspect-ratio: 1200 / 680; container-type: inline-size; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; font-size: 14px; line-height: 20px; }
 .bx { position: absolute; border-radius: 10px; border: 1.5px solid var(--strong); background: var(--bg); overflow: hidden; opacity: 0;
   transition: left 900ms cubic-bezier(.4, 0, .2, 1), top 900ms cubic-bezier(.4, 0, .2, 1), width 900ms cubic-bezier(.4, 0, .2, 1), height 900ms cubic-bezier(.4, 0, .2, 1), opacity 500ms ease-out; }
-.bx.on { opacity: 1; }
+.bx.on { opacity: 1; } .bx:not(.on) { pointer-events: none; }  /* a hidden panel must not catch clicks */
 .bx > .bl { position: absolute; left: 0.9cqw; top: 0.6cqw; font-weight: 600; font-size: 14px; z-index: 2; display: flex; gap: 0.6cqw; align-items: center; }
 .bx > .bl small { font-weight: 400; color: var(--muted); font-size: 13px; }
 .bx svg.full { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -260,6 +260,17 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
 @media (max-width: 900px) { .cap { grid-template-columns: 1fr; } .side { width: auto; } .stops { flex-direction: row; } .ph-l { display: none; } }
 @media (max-width: 640px) { main { padding: 12px 16px 32px; } .top { padding: 12px 16px; } .app { display: none; } .ctitle { font-size: 20px; line-height: 28px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+/* diagram views (buttons on the last step): one graphic, full window, to reuse in other discussions */
+.diagbar { display: none; }
+body.diag .top, body.diag .spine, body.diag .cap { display: none; }
+body.diag main { max-width: none; padding: 0 16px 16px; }
+body.diag .diagbar { display: flex; align-items: center; gap: 12px; height: 52px; }
+body.diag .diagbar .t1 { font-size: 16px; font-weight: 600; } body.diag .diagbar .t2 { color: var(--muted); }
+body.diag .stage-wrap { overflow: hidden; display: flex; justify-content: center; }
+body.diag .stage { min-width: 0; width: min(100%, calc((100vh - 68px) * 1200 / 680)); }
+body.diag-ag #on-ed rect { display: none; }
+#rag .chips button.chip { border: 0; font-family: inherit; cursor: pointer; }
+#rag .chips button.chip:hover:not(.cur) { background: var(--secondary-hover); }
 </style>
 </head>
 <body>
@@ -276,6 +287,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
 </header>
 <main>
   <nav class="spine" id="spine" aria-label="Story progress"></nav>
+  <div class="diagbar" id="diagbar"><span class="t1" id="diagT"></span><span class="t2" id="diagS"></span><span class="grow"></span><button class="btn secondary sm" type="button" id="diagClose">Close (Esc)</button></div>
   <div id="storyView">
     <div class="stage-wrap"><div class="stage" id="stage" aria-hidden="true">
       <div class="bx" id="ovbx"></div>
@@ -602,8 +614,8 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
   const move = (id, x, y, o, rot) => { const el = $(id); if (!el) return; el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${(rot || 0).toFixed(1)}deg)`; el.style.opacity = o; };
   let lastDet = null, lastLog = null;
 
-  function apply(b) {
-    const B = BEATS[b], id = B.id, ge = (k) => b >= IX[k], lt = (k) => b < IX[k], m = B.m;
+  function apply(b, hl, dt) {
+    const B = BEATS[b], id = B.id, hid = hl || id, ge = (k) => b >= IX[k], lt = (k) => b < IX[k], m = B.m;
     const lay = lt("t1") ? "overview" : lt("bands") ? "threads" : lt("load") ? "bands" : lt("shrink") ? "build" : lt("fixed") ? "ask" : id === "end" ? "end" : "threads";
     layout(lay);
     $("stage").classList.toggle("askmode", lay === "ask");
@@ -663,22 +675,22 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
     move("newdot", ge("upd_kg") ? NEWD.cl[0] : NEWD.in[0], ge("upd_kg") ? NEWD.cl[1] : NEWD.in[1], ge("upd_kg") ? 1 : 0);
     // highlights
     const H = { ents: [], chunks: [], coms: [], rels: [], el: [], cl: [], gl: [] };
-    if (id === "ents") H.el = ["0-0", "0-1", "0-2", "0-3", "0-4", "0-5", "1-0", "1-1", "1-2", "1-3", "1-4", "1-5"];
-    if (id === "coms") H.cl = [0, 1];
-    if (id === "upd_kg") { H.chunks = ["1-10", "1-11"]; H.ents = ["1-6"]; }
-    if (id === "upd_rep") H.chunks = ["2-10", "2-11"];
-    if (id === "drift") H.coms = ["1-0", "1-1"];
-    if (id === "reorg") { H.coms = ["1-0", "1-1"]; H.gl = ["top"]; }
-    if (["g_read", "g_score", "g_red"].indexOf(id) >= 0) { H.gl = ["top"]; H.coms = ["0-0", "0-1", "1-0", "1-1"]; }
-    if (id === "l_id") { H.gl = ["mid"]; H.ents = ["1-0", "1-1", "1-2"]; }
-    if (id === "l_gath" || id === "l_rank") { H.gl = ["mid", "gnd", "top"]; H.ents = ["1-0", "1-1", "1-2"]; H.chunks = ["1-0", "1-1", "1-2"]; H.coms = ["1-0"]; H.rels = ["1-0", "1-1", "1-5"]; H.el = ["1-0", "1-1", "1-2"]; }
-    if (id === "i_srch" || id === "i_doc") { H.gl = ["gnd", "mid"]; H.chunks = ["3-1", "3-2", "3-7", "0-1", "0-2"]; H.ents = ["0-1", "0-2"]; H.el = ["0-1", "0-2"]; }
-    if (id === "d_glob") { H.gl = ["top"]; H.coms = ["0-0", "0-1", "1-0", "1-1"]; }
-    if (id === "d_a") { H.gl = ["mid"]; H.ents = ["1-0", "1-1"]; H.chunks = ["1-0", "1-1"]; }
-    if (id === "d_b") { H.gl = ["mid"]; H.ents = ["1-1", "1-2"]; H.chunks = ["1-1", "1-2"]; }
-    if (id === "d_c") { H.gl = ["mid"]; H.ents = ["1-2", "1-3"]; H.chunks = ["1-2", "1-3"]; }
-    if (id === "d_syn") { H.ents = ["1-0", "1-1", "1-2", "1-3"]; H.chunks = ["1-0", "1-1", "1-2", "1-3"]; }
-    if (id === "c_s1") { H.gl = ["mid"]; H.ents = ["0-0", "0-5", "1-0", "1-3"]; H.el = ["0-0", "0-5", "1-0", "1-3"]; H.chunks = ["0-0", "0-5", "1-0", "1-3"]; }
+    if (hid === "ents") H.el = ["0-0", "0-1", "0-2", "0-3", "0-4", "0-5", "1-0", "1-1", "1-2", "1-3", "1-4", "1-5"];
+    if (hid === "coms") H.cl = [0, 1];
+    if (hid === "upd_kg") { H.chunks = ["1-10", "1-11"]; H.ents = ["1-6"]; }
+    if (hid === "upd_rep") H.chunks = ["2-10", "2-11"];
+    if (hid === "drift") H.coms = ["1-0", "1-1"];
+    if (hid === "reorg") { H.coms = ["1-0", "1-1"]; H.gl = ["top"]; }
+    if (["g_read", "g_score", "g_red"].indexOf(hid) >= 0) { H.gl = ["top"]; H.coms = ["0-0", "0-1", "1-0", "1-1"]; }
+    if (hid === "l_id") { H.gl = ["mid"]; H.ents = ["1-0", "1-1", "1-2"]; }
+    if (hid === "l_gath" || hid === "l_rank") { H.gl = ["mid", "gnd", "top"]; H.ents = ["1-0", "1-1", "1-2"]; H.chunks = ["1-0", "1-1", "1-2"]; H.coms = ["1-0"]; H.rels = ["1-0", "1-1", "1-5"]; H.el = ["1-0", "1-1", "1-2"]; }
+    if (hid === "i_srch" || hid === "i_doc") { H.gl = ["gnd", "mid"]; H.chunks = ["3-1", "3-2", "3-7", "0-1", "0-2"]; H.ents = ["0-1", "0-2"]; H.el = ["0-1", "0-2"]; }
+    if (hid === "d_glob") { H.gl = ["top"]; H.coms = ["0-0", "0-1", "1-0", "1-1"]; }
+    if (hid === "d_a") { H.gl = ["mid"]; H.ents = ["1-0", "1-1"]; H.chunks = ["1-0", "1-1"]; }
+    if (hid === "d_b") { H.gl = ["mid"]; H.ents = ["1-1", "1-2"]; H.chunks = ["1-1", "1-2"]; }
+    if (hid === "d_c") { H.gl = ["mid"]; H.ents = ["1-2", "1-3"]; H.chunks = ["1-2", "1-3"]; }
+    if (hid === "d_syn") { H.ents = ["1-0", "1-1", "1-2", "1-3"]; H.chunks = ["1-0", "1-1", "1-2", "1-3"]; }
+    if (hid === "c_s1") { H.gl = ["mid"]; H.ents = ["0-0", "0-5", "1-0", "1-3"]; H.el = ["0-0", "0-5", "1-0", "1-3"]; H.chunks = ["0-0", "0-5", "1-0", "1-3"]; }
     ["top", "mid", "gnd"].forEach((f) => on("gl-" + f, H.gl.indexOf(f) >= 0));
     [0, 1].forEach((c) => {
       for (let k = 0; k < 7; k++) if (ENTS[c][k]) lit(`en-${c}-${k}`, H.ents.indexOf(`${c}-${k}`) >= 0);
@@ -692,7 +704,9 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
     // AutoRAG: method chips, the operations log, the detail panel
     const ask = lay === "ask";
     const selected = m && b >= IX[m + "_sel"];
-    document.querySelector("#rag .chips").innerHTML = ask ? MKEYS.map((k) => `<span class="chip ${selected && k === m ? "cur" : ""}">${RUN[k].name}</span>`).join("") : "";
+    document.querySelector("#rag .chips").innerHTML = ask ? MKEYS.map((k) => S.diag === "cg"
+      ? `<button type="button" class="chip ${selected && k === m ? "cur" : ""}" data-cg="${k}" title="Show the end of ${RUN[k].name}">${RUN[k].name}</button>`
+      : `<span class="chip ${selected && k === m ? "cur" : ""}">${RUN[k].name}</span>`).join("") : "";
     let logH = "";
     if (m) {
       const lines = [];
@@ -700,7 +714,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
       logH = lines.map(([o, cur]) => `<li class="op ${cur ? "cur" : ""}" ${cur && id.endsWith("_ask") ? 'style="animation-delay:1800ms"' : ""}><b>${o[0]}</b><span>${esc(o[1])}</span></li>`).join("");
     } else if (id === "shrink") logH = `<li class="op"><b>WAITING</b><span>for a question from an agent</span></li>`;
     if (logH !== lastLog) { $("log").innerHTML = logH; lastLog = logH; }
-    const det = m ? detail(id) : "";
+    const det = m ? detail(dt || id) : "";
     if (det !== lastDet) { $("det").innerHTML = det ? `<div class="fade">${det}</div>` : ""; lastDet = det; }
     // the agent
     const ret = id.endsWith("_ret") || id === "c_mcp" || id === "c_ans", isAsk = id.endsWith("_ask");
@@ -727,7 +741,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
 
   /* ================================================================ captions, levels, navigation */
   const LEVELS = ["Summary", "Business", "Technical", "API"];
-  const S = { b: 0, lv: 1, page: "story", gq: "" };
+  const S = { b: 0, lv: 1, page: "story", gq: "", diag: "" };
   function caption() {
     copies = [];
     const B = BEATS[S.b], s = B.s;
@@ -759,6 +773,31 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
   }
   const setLv = (lv) => { lv = Math.max(1, Math.min(LEVELS.length, lv)); if (lv === S.lv) return; S.lv = lv; save(); renderCaption(false); };
 
+  /* ================================================================ diagram views */
+  // AutoGraph Diagram: the stage at step 19 (ctx). ContextGraph Diagram: the stage at the end of a search arc.
+  // method: [final step, step whose highlighting to show, step whose detail panel to show]
+  const DIAG_END = { g: ["g_ret", "g_red", "g_red"], l: ["l_ret", "l_rank", "l_rank"], i: ["i_ret", "i_doc", "i_doc"], d: ["d_ret", "d_syn", "d_syn"], c: ["c_ret", "c_s1", "c_ret"] };
+  function instant(fn) {
+    const els = document.querySelectorAll(".bx, .mv, .x, .msg, .ar");
+    els.forEach((el) => { el.style.transitionDuration = "0s"; }); fn();
+    requestAnimationFrame(() => requestAnimationFrame(() => els.forEach((el) => { el.style.transitionDuration = ""; })));
+  }
+  function showDiagram(kind, m) {
+    S.diag = kind;
+    document.body.classList.add("diag"); document.body.classList.toggle("diag-ag", kind === "ag");
+    $("stage").setAttribute("aria-hidden", "false");
+    const [end, hl, dt] = kind === "ag" ? ["ctx"] : DIAG_END[m];
+    $("diagT").textContent = kind === "ag" ? "AutoGraph: the Context Graph" : "AutoRAG and the Context Graph: " + RUN[m].name;
+    $("diagS").textContent = kind === "ag" ? "" : "Click a search method to switch.";
+    instant(() => apply(IX[end], hl, dt));
+  }
+  function closeDiagram() {
+    S.diag = "";
+    document.body.classList.remove("diag", "diag-ag");
+    $("stage").setAttribute("aria-hidden", "true");
+    instant(() => apply(S.b));
+  }
+
   /* ================================================================ glossary */
   const GLOSSARY = [
     ["The platform", [["AutoGraph Studio", "AutoGraph plus AutoRAG, from uploading documents to asking questions.", "bands"], ["AutoGraph", "Builds the Context Graph from your documents.", "bands"], ["AutoRAG", "Deploys the retrievers that answer questions from the Context Graph.", "shrink"], ["Context Graph", "The Corpus Graph plus the Knowledge Graph.", "ctx"]]],
@@ -783,12 +822,16 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
   $("arrows").innerHTML = `<g class="ar" id="ar-q"><line x1="120" y1="368" x2="120" y2="396"/><path d="M112 394l8 12 8-12z"/><text x="132" y="392">question</text></g>
     <g class="ar d1" id="ar-a"><line x1="250" y1="406" x2="250" y2="378"/><path d="M242 380l8-12 8 12z"/><text x="262" y="392" id="ar-a-t">answer and citations</text></g>
     <g class="ar d1" id="ar-s"><line x1="640" y1="406" x2="640" y2="378"/><path d="M632 380l8-12 8 12z"/><text x="652" y="392">searches the Context Graph</text></g>`;
-  $("endbx").innerHTML = `<div class="end"><h2>Accurate. Cited. Trusted.</h2><p class="ctext" style="max-width:60ch">Documents become a Context Graph with AutoGraph. Agents ask it with AutoRAG. Answers point to their sources.</p><div style="display:flex;gap:8px"><button class="btn primary" type="button" data-go="0">Start again</button><button class="btn secondary" type="button" id="glossEnd">Read the glossary</button></div></div>`;
+  $("endbx").innerHTML = `<div class="end"><h2>Accurate. Cited. Trusted.</h2><p class="ctext" style="max-width:60ch">Documents become a Context Graph with AutoGraph. Agents ask it with AutoRAG. Answers point to their sources.</p><div style="display:flex;gap:8px"><button class="btn primary" type="button" data-go="0">Start again</button><button class="btn secondary" type="button" id="glossEnd">Read the glossary</button></div><div style="display:flex;gap:8px"><button class="btn secondary" type="button" id="diagAg">AutoGraph Diagram</button><button class="btn secondary" type="button" id="diagCg">ContextGraph Diagram</button></div></div>`;
 
   document.addEventListener("click", (ev) => {
     const b = ev.target.closest("button"); if (!b) return;
     if (b.id === "glossBtn") return S.page === "story" ? showGloss() : showStory();
     if (b.id === "glossEnd") return showGloss();
+    if (b.id === "diagAg") return showDiagram("ag");
+    if (b.id === "diagCg") return showDiagram("cg", "g");
+    if (b.id === "diagClose") return closeDiagram();
+    if (b.dataset.cg != null) return showDiagram("cg", b.dataset.cg);
     if (b.id === "prev") return go(S.b - 1);
     if (b.id === "next") return go(S.b + 1);
     if (b.dataset.go != null) return go(+b.dataset.go);
@@ -797,7 +840,8 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
   });
   document.addEventListener("input", (ev) => { if (ev.target.id === "gq") { S.gq = ev.target.value; const g = document.querySelector(".ggrid"); const t = document.createElement("div"); t.innerHTML = glossHtml(); g.replaceWith(t.querySelector(".ggrid")); } });
   document.addEventListener("keydown", (ev) => {
-    if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || S.page !== "story") return;
+    if (ev.key === "Escape" && S.diag) { ev.preventDefault(); return closeDiagram(); }
+    if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || S.page !== "story" || S.diag) return;
     const t = ev.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (ev.key === "ArrowRight" || ev.key === "PageDown") { ev.preventDefault(); go(S.b + 1); }
     else if (ev.key === "ArrowLeft" || ev.key === "PageUp") { ev.preventDefault(); go(S.b - 1); }
@@ -806,7 +850,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 16px 24px 40px; }
   });
   let touch = null;
   $("stage").addEventListener("touchstart", (ev) => { touch = ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null; }, { passive: true });
-  $("stage").addEventListener("touchend", (ev) => { if (!touch) return; const dx = ev.changedTouches[0].clientX - touch.x, dy = ev.changedTouches[0].clientY - touch.y; touch = null; if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(S.b + (dx < 0 ? 1 : -1)); }, { passive: true });
+  $("stage").addEventListener("touchend", (ev) => { if (!touch || S.diag) return; const dx = ev.changedTouches[0].clientX - touch.x, dy = ev.changedTouches[0].clientY - touch.y; touch = null; if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) go(S.b + (dx < 0 ? 1 : -1)); }, { passive: true });
 
   const root = document.documentElement;
   let th = null; try { th = localStorage.getItem("cdp-theme"); } catch (e) { /* none */ }
