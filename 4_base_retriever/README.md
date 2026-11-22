@@ -22,11 +22,11 @@ A second service, in its own container, that turns a question into an answer. It
 ### 1. Deploy the retriever (or reuse the one running)
 
 ```python
-if not project.autorag.list():                                          # ln:27
-    project.autorag.deploy(chat_model="gpt-5.4-mini", embedding_model="text-embedding-3-small",  # ln:33
+if not project.autorag.list():                                          # ln:28
+    project.autorag.deploy(chat_model="gpt-5.4-mini", embedding_model="text-embedding-3-small",  # ln:34
                            chat_secret_profile_id=..., embedding_secret_profile_id=..., ...)
-retriever = project.autorag.list()[0]                                   # ln:41
-retriever.wait_until_ready(timeout=600)                                 # ln:42
+retriever = project.autorag.list()[0]                                   # ln:42
+retriever.wait_until_ready(timeout=600)                                 # ln:43
 ```
 
 It reuses the OpenAI key stored in step 2, and **must** use the same embedding model as AutoGraph: questions are compared with the vectors built in steps 2 and 3.
@@ -35,8 +35,8 @@ It reuses the OpenAI key stored in step 2, and **must** use the same embedding m
 
 ```python
 QUESTIONS = [(QueryType.LOCAL, "Who does NVIDIA name as its competitors?"), ...]   # ln:15
-for mode, question in QUESTIONS:                                        # ln:47
-    answer = retriever.ask(question, query_type=mode,                   # ln:49
+for mode, question in QUESTIONS:                                        # ln:48
+    answer = retriever.ask(question, query_type=mode,                   # ln:50
                            response_instructions="Answer in at most 150 words.", show_citations=False)
 ```
 

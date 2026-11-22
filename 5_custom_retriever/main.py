@@ -10,7 +10,7 @@ for each company". The SEC publishes every reported figure as structured XBRL da
 
 Then it asks each question in QUESTIONS with both retrievers, side by side.
 """
-import re, json, datetime, urllib.request, fupi
+import re, sys, json, datetime, urllib.request, fupi
 from arango_ai_sdk.models import QueryType
 from arango import ArangoClient
 from arango_ai_sdk import ArangoAIClient
@@ -52,23 +52,23 @@ TOOL = {
         "collection": FACTS,                                                   # stage 1
         "search_modes": [{"type": "lexical", "field": "text", "weight": 0.5},
                          {"type": "semantic", "field": "text_embedding", "weight": 0.5}],
-        "top_k": 30,
+        "top_k": 30, "auto_select_partitions": False,                       # search every partition, also from the UI's Deep Search
         "aql_config": {                                                        # stage 2 (AQL ranks: LLMs sort numbers badly)
             "template": """
-                LET facts = (FOR n IN @nodes RETURN DOCUMENT(n))
+                LET facts = (FOR n IN @nodes LIMIT @top_k RETURN DOCUMENT(n))   // must use @top_k: the service binds it, and AQL rejects unused bind params
                 FOR metric IN UNIQUE(facts[*].metric)
                   LET ranked = (FOR f IN facts FILTER f.metric == metric SORT f.value DESC RETURN f)
-                  FOR i IN 0..LENGTH(ranked) - 1
+                  LET lines = (FOR i IN 0..LENGTH(ranked) - 1   // one numbered line per company: the LLM only copies it
                     LET fact = ranked[i]
                     LET filing = FIRST(FOR doc IN 1 OUTBOUND fact @@relations_collection RETURN doc)
-                    RETURN {metric: metric, rank: i + 1, company: fact.company, value: fact.value_text,
-                            fiscal_year_ended: fact.period_end, source: filing.file_name}""",
+                    RETURN CONCAT(i + 1, ". ", fact.company, ": ", fact.value_text, " (fiscal year ended ", fact.period_end, "; ", filing.file_name, ")"))
+                  RETURN {metric: metric, ranking_largest_first: lines}""",
             "relations_collection": EDGES,
-            "bind_params": {},
+            "bind_params": {"top_k": 30},                             # default, in case the service doesn't bind it
         },
         "show_citations": False,                                               # stage 3
         "response_instructions": ("Use the figures exactly as given. Name the company and fiscal year for each. "
-                                  "When ranking, sort by the numbers and double-check the order. "
+                                  "When ranking, copy the `ranking_largest_first` list for that metric, in its order. "
                                   "If a company has no figure, say it does not report one under that name."),
     },
 }
@@ -91,6 +91,7 @@ def annual_value(sec_facts, tags, period_end):
 
 db = ArangoClient(hosts=my.ARANGO_URL, verify_override=my.VERIFY_TLS).db(my.ARANGO_DB_NAME, username=my.ARANGO_USERNAME, password=my.ARANGO_PASSWORD)
 ai = ArangoAIClient(my.ARANGO_URL, my.ARANGO_USERNAME, my.ARANGO_PASSWORD, my.ARANGO_DB_NAME, verify=my.VERIFY_TLS)
+ai.communication._client.request_timeout = 300  # answers can take over a minute; the SDK's default timeout is 60 s
 project = ai.project.get(project_name=my.CDP_PROJECT_NAME)
 
 # The custom retriever runs inside the step-4 retriever service: reuse it, or deploy one if step 4 hasn't
@@ -144,8 +145,8 @@ for ticker, (company, end, doc) in sorted(tenks.items()):
                       "text": f"{company} ({ticker}) {metric} for the fiscal year ended {end}: {value_text}. Also called: {also_called}."})
         edges.append({"_key": key, "_from": f"{FACTS}/{key}", "_to": doc["id"]})  # fact -> its 10-K
 
-db.collection(FACTS).insert_many(facts, overwrite_mode="update")  # "update": re-runs keep existing embeddings
-db.collection(EDGES).insert_many(edges, overwrite_mode="update")
+db.collection(FACTS).insert_many(facts, overwrite_mode="update", raise_on_document_error=True)  # "update": re-runs keep embeddings; raise: stop on any failed insert
+db.collection(EDGES).insert_many(edges, overwrite_mode="update", raise_on_document_error=True)
 print(f"   {len(facts)} facts in `{FACTS}`, each linked to its 10-K by `{EDGES}`")
 
 
@@ -164,12 +165,12 @@ db.collection("Tools").insert(TOOL, overwrite=True)
 
 
 # 4. Ask each question both ways, side by side
-for question in QUESTIONS:
+for question in sys.argv[1:] or QUESTIONS:  # or ask your own: source _run.sh "Which company has the most cash?"
     print(f"\n\033[1mQ: {question}\033[0m")
 
     # Custom retriever: query_type 4 (CUSTOM) names the tool. Not in the SDK's ask() yet, so REST.
     custom = ai.communication.send_request("post", f"{retriever.service_path.rstrip('/')}/v1/graphrag-query", data={
-        "query": question, "query_type": 4, "custom_tools": [TOOL_ID],
+        "query": question, "query_type": 4, "custom_tools": [TOOL_ID], "auto_select_partitions": False,  # search every partition (see README)
         "response_instructions": my.CDP_ANSWER_STYLE, "show_citations": False})
     print(f"\n\033[1m-- custom retriever ({TOOL_ID}):\033[0m\n{custom['result'].strip()}")
 

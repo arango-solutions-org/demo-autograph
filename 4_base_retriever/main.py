@@ -19,6 +19,7 @@ QUESTIONS = [  # (mode, question): one per mode; add your own
 ]
 
 ai = ArangoAIClient(my.ARANGO_URL, my.ARANGO_USERNAME, my.ARANGO_PASSWORD, my.ARANGO_DB_NAME, verify=my.VERIFY_TLS)
+ai.communication._client.request_timeout = 300  # answers can take over a minute; the SDK's default timeout is 60 s
 project = ai.project.get(project_name=my.CDP_PROJECT_NAME)
 
 

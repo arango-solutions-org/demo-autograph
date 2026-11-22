@@ -643,6 +643,7 @@ The model is honest about the gap, and the figures it gives are right, but it fo
 ```bash
 cd autograph/5_custom_retriever
 source _run.sh            # load (or check) everything, then compare answers
+source _run.sh "Which company has the most cash?"   # same, with your own question
 ```
 
 ### 5.1 The problem: text is a poor home for numbers
@@ -688,7 +689,7 @@ TOOL = {
         "collection": "FinancialFacts",
         "search_modes": [{"type": "lexical",  "field": "text",           "weight": 0.5},
                          {"type": "semantic", "field": "text_embedding", "weight": 0.5}],
-        "top_k": 30,
+        "top_k": 30, "auto_select_partitions": False,
         "response_instructions": "Use the figures exactly as given. ... When ranking, sort by the numbers ...",
         "aql_config": {"template": "...", "relations_collection": "ReportedIn"},
     },
@@ -700,15 +701,16 @@ The retriever runs it in three stages:
 1. **Search.** It finds the `top_k` facts that best match the question, by keywords (BM25 over `text`; the retriever creates the inverted index and view on first use) and by meaning (vector similarity over `text_embedding`), fused by weight.
 2. **Your AQL.** It passes those facts to the template as `@nodes`. Ours ranks the companies per metric, because **LLMs are unreliable at sorting numbers and AQL isn't**. It also walks `ReportedIn` to the 10-K each fact came from:
    ```aql
-   LET facts = (FOR n IN @nodes RETURN DOCUMENT(n))
+   LET facts = (FOR n IN @nodes LIMIT @top_k RETURN DOCUMENT(n))   // must use @top_k: the service binds it, and AQL rejects unused bind params
    FOR metric IN UNIQUE(facts[*].metric)
      LET ranked = (FOR f IN facts FILTER f.metric == metric SORT f.value DESC RETURN f)
-     FOR i IN 0..LENGTH(ranked) - 1
+     LET lines = (FOR i IN 0..LENGTH(ranked) - 1   // one numbered line per company: the LLM only copies it
        LET fact = ranked[i]
        LET filing = FIRST(FOR doc IN 1 OUTBOUND fact @@relations_collection RETURN doc)
-       RETURN {metric, rank: i + 1, company: fact.company, value: fact.value_text,
-               fiscal_year_ended: fact.period_end, source: filing.file_name}
+       RETURN CONCAT(i + 1, ". ", fact.company, ": ", fact.value_text, " (fiscal year ended ", fact.period_end, "; ", filing.file_name, ")"))
+     RETURN {metric: metric, ranking_largest_first: lines}
    ```
+   It returns one row per metric holding a ready-made numbered list. The search usually finds several metrics at once (revenue, net income, buybacks...), so the model gets each metric's list already in order and only has to copy it.
 3. **Answer.** The chat model writes the answer from the rows your AQL returned.
 
 The `description` matters too. In **Deep Search** mode, the retriever's planner reads every tool's description to decide which tools fit a question, so describe what the tool searches and what it's best for.
@@ -733,13 +735,14 @@ Real answers, same questions, same model:
 
 The custom retriever answers both questions completely and correctly, for every company. The step-4 retriever finds a few figures and, on the second question, names the wrong leader, because it never saw Amazon's cash-flow statement.
 
-To ask your own side by side (e.g. *"Which company has the most cash?"*), add them to `QUESTIONS` in `5_custom_retriever/main.py`.
+To ask your own side by side, pass it on the command line: `source _run.sh "Which company has the most cash?"`, or add it to `QUESTIONS` in `5_custom_retriever/main.py`.
 
 The custom retriever doesn't make the model smarter. It hands the model **the right rows, already ranked**. That's the general pattern: when a question needs precise data, put the data in ArangoDB next to the graph and give the retriever an AQL recipe for it.
 
-### 5.5 Two things we learned building it
+### 5.5 Three things we learned building it
 
-- **Custom data needs a `partition_id`.** The retriever routes each question to the relevant partitions and **filters every search hit by `partition_id`**. Our first facts had none, and the tool silently returned nothing: `failed_tools` was empty, but so was the context. Each fact now carries the `partition_id` of the filing it's linked to. Pass `include_metadata: true` to see the routing (`partition_routing`) and what was retrieved.
+- **Custom data needs a `partition_id`.** The retriever routes each question to the relevant partitions and **filters every search hit by `partition_id`**. Our first facts had none, and the tool silently returned nothing: `failed_tools` was empty, but so was the context. Each fact now carries the `partition_id` of the filing it's linked to. But the retriever also routes each question to the three partitions it thinks fit best, and those often aren't the ones the facts are in, so the tool sets `auto_select_partitions: false` in its own `config` to search every partition. Being in the tool, it applies wherever the tool runs, including Deep Search in the web UI. Step 5's request sends it too. Pass `include_metadata: true` to see the routing (`partition_routing`) and what was retrieved.
+- **If your AQL fails, you don't get an error.** The retriever falls back to the raw search hits (whole documents, embeddings included, in search-score order), and the answer just looks a little off. Ours failed because the service binds `@top_k` to every template and AQL rejects a bind parameter the query doesn't use (`ERR 1552`). The template now uses `@top_k`, with a default in `bind_params`. To check what the model gets, ask the tool to quote a field only your AQL produces, such as `ranking_largest_first`.
 - **The recipe is data.** To change the retriever, edit `TOOL` in `main.py` and run step 5 again. It overwrites the document, and the next question uses the new version, with no redeploy.
 
 ---
