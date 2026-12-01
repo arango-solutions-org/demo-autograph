@@ -404,7 +404,7 @@ body.diag-ag #on-ed rect { display: none; }
   /* ================================================================ the AutoGraph picture, top to bottom */
   const CX = [258, 496, 734, 972], HW = 110, X0 = CX.map((c) => c - HW);
   const DOM = [
-    { n: "Legal contracts", full: 1, score: 0.78, rank: 2, onto: [9, "your own"] },
+    { n: "Legal contracts", full: 1, score: 0.78, rank: 2, onto: [9, ""] },
     { n: "Vendor agreements", full: 1, score: 0.86, rank: 1, onto: [10, "generated"] },
     { n: "Expense rules", full: 0, score: 0.41, rank: 3 },
     { n: "Customer FAQs", full: 0, score: 0.22, rank: 4 },
@@ -474,8 +474,8 @@ body.diag-ag #on-ed rect { display: none; }
       s += `<g class="x" id="rk-${c}"><circle cx="${CX[c] + 94}" cy="299" r="14" class="f-ink"/><text x="${CX[c] + 94}" y="306" class="t c wb s">${d.rank}</text></g>`;
       s += `<g class="x late" id="ch-s-${c}"><rect x="${CX[c] - 86}" y="312" width="172" height="30" rx="15" class="${d.full ? "f-teal" : "f-card d-mut"}" stroke-width="1.5"/><text x="${CX[c]}" y="334" class="t c s ${d.full ? "w" : ""}">${d.full ? "FullGraphRAG" : "VectorRAG"}</text></g>`;
       if (d.full) {
-        s += `<g class="x" id="on-${c}"><text x="${CX[c]}" y="368" class="t c s">${d.onto[0]} entity types</text><text x="${CX[c]}" y="392" class="t c s h">${d.onto[1]}</text></g>`;
-        if (c === 1) s += `<g class="x" id="on-ed"><rect x="${CX[c] - 100}" y="352" width="200" height="46" rx="6" class="f-hl s-hl" stroke-width="2"/><text x="${CX[c]}" y="371" class="t c s">11 entity types</text><text x="${CX[c]}" y="393" class="t c s h">edited by Nimbus</text></g>`;
+        s += `<g class="x" id="on-${c}"><text x="${CX[c]}" y="368" class="t c s">${d.onto[0]} entity types</text>${d.onto[1] ? `<text x="${CX[c]}" y="392" class="t c s h">${d.onto[1]}</text>` : ""}</g>`;
+        if (c === 1) s += `<g class="x" id="on-ed"><rect x="${CX[c] - 100}" y="352" width="200" height="46" rx="6" class="f-hl s-hl" stroke-width="2"/><text x="${CX[c]}" y="368" class="t c s">11 entity types</text></g>`;
       } else s += `<g class="x" id="on-${c}"><text x="${CX[c]}" y="368" class="t c s m">none needed</text></g>`;
     });
     s += `<g class="x" id="drift"><rect x="${CX[1] - 100}" y="350" width="200" height="48" rx="6" class="f-hl s-hl" stroke-width="2"/><text x="${CX[1]}" y="370" class="t c s">Changed: 28%</text><text x="${CX[1]}" y="393" class="t c s h">needs reclustering</text></g>`;
